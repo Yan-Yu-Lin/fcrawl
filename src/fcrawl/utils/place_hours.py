@@ -57,7 +57,7 @@ def _intervals(raw: str) -> list[tuple[int, int]] | None:
     return sorted(spans)
 
 
-def _in_taiwan(row: dict) -> bool:
+def in_taiwan(row: dict) -> bool:
     # The main island is isolated by sea. Offshore counties near the mainland
     # require corroborating address data; neither query language nor gl suffices.
     lat, lng = row["latitude"], row["longitude"]
@@ -97,7 +97,7 @@ def hours(row: dict, now: datetime) -> dict:
         day = now.date() + timedelta(days=offset)
         return dates.get(day.isoformat(), weekly.get(day.weekday()))
 
-    if warning or not _in_taiwan(row):
+    if warning or not in_taiwan(row):
         return result
     result["todayRaw"] = on_day(0)
     result["basis"] = "date" if now.date().isoformat() in dates else "weekly"

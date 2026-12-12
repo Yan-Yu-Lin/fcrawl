@@ -122,6 +122,13 @@ def test_anchor_success_and_stdin(home, monkeypatch):
     assert data['status'] == 'empty' and data['creditsUsed'] == 3
 
 
+def test_worldwide_namesake_requires_confirmation_even_when_only_hit(home, monkeypatch):
+    requests(monkeypatch, page(dict(STATION, title='中央公園', address='New York', latitude=40.7829, longitude=-73.9654)))
+    data = run_json('--near', '中央公園')
+    assert data['status'] == 'choose_anchor' and data['creditsUsed'] == 3
+    assert data['candidates'][0]['address'] == 'New York'
+
+
 def test_two_locations_no_silent_second_charge(home, monkeypatch):
     a = dict(STATION, title='中央公園')
     b = dict(a, address='台灣高雄市', latitude=22.624, longitude=120.3, placeId='different')

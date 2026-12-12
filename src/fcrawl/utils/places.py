@@ -6,7 +6,7 @@ import unicodedata
 from datetime import datetime
 from urllib.parse import urlencode
 
-from .place_hours import TAIPEI, hours
+from .place_hours import TAIPEI, hours, in_taiwan
 
 
 def _text(value: object) -> str | None:
@@ -115,7 +115,9 @@ def anchors(query: str, rows: list[dict]) -> tuple[dict | None, list[dict]]:
             "lat": row["latitude"],
             "lng": row["longitude"],
         }
-        if not _matches(query, row):
+        # Even gl=tw can return only New York for 中央公園. Never silently
+        # authorize an overseas lookup based on the translated name alone.
+        if not in_taiwan(row) or not _matches(query, row):
             others.append(option)
             continue
         if query.endswith("站") and address:

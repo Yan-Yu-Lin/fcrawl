@@ -59,6 +59,8 @@ fcrawl places "拉麵"                         # this Mac, after setup
 
 Requires a token enabled for places. Uses only `~/.fcrawlrc` with `api_url` set to `https://fcrawl.arthurlin.dev`, not project or environment overrides. No web-search fallback, caching, automatic retries or pagination. One page costs **3 Serper credits**, including an empty page. `--near` never asks for device location. Resolving a landmark/address costs **another 3**: an unambiguous match continues automatically (6 total). Otherwise select at the prompt, or in JSON/pipes use `choose_anchor` and pass the chosen candidate's `lat,lng` to `--near` without paying for another lookup. A street address may not match; use a map pin instead of guessing.
 
+Search is Taiwan-first. A translated landmark name can match a different country even with only one result; overseas candidates require confirmation. If the wrong city is offered, include the city in the name or use coordinates.
+
 `--sort distance` (default) or `rating`, `--radius-m` and `-l/--limit` (1–20, default 5) apply to **one page**, not every place in the area. Distances are straight-line, not travel times. `--open-now` filters by regular Taiwan hours, not holiday changes or appointment availability. Unknown schedules and upcoming openings are separate. Each directions link sends the destination to Google Maps when opened; the opening device chooses the starting point.
 
 `--json` never prompts for a candidate. stdout is one object (`status`: `ok`, `empty`, `choose_anchor`, or `error`), notes and credits go to stderr. On failure check `code` and `creditsUsed`; `null` means billing is uncertain, `knownCreditsUsed` covers completed steps. Don't automatically retry. `estimated` marks estimated charges.
