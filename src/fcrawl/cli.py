@@ -18,6 +18,8 @@ from .commands.map import map_site
 from .commands.search import search
 from .commands.dev import dev
 from .commands.papers import papers
+from .commands.places import places
+from .commands.whereami import setup_location, whereami
 from .commands.yt_transcript import yt_transcript
 from .commands.yt_channel import yt_channel
 from .commands.yt_search import yt_search
@@ -43,6 +45,8 @@ def cli(ctx):
     \b
     Common commands:
         fcrawl search "query"                       # Google search (Serper)
+        fcrawl places "拉麵" --near "台中車站"      # Nearby places and directions
+        fcrawl whereami                             # Local Mac location accuracy
         fcrawl scrape URL --save-temp               # Page to markdown file
         fcrawl reddit post URL --json               # Reddit thread + comments
         fcrawl x tweet URL --thread                 # X thread
@@ -63,6 +67,8 @@ cli.add_command(search)
 cli.add_command(resolve)
 cli.add_command(dev)
 cli.add_command(papers)
+cli.add_command(places)
+cli.add_command(whereami)
 cli.add_command(yt_transcript)
 cli.add_command(yt_channel)
 cli.add_command(yt_search)
@@ -71,6 +77,7 @@ cli.add_command(x)
 cli.add_command(reddit)
 cli.add_command(cache)
 cli.add_command(dcard)
+setup.add_command(setup_location)
 cli.add_command(setup)
 
 

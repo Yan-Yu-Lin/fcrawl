@@ -48,6 +48,35 @@ Chinese queries automatically get Taiwan results (`gl=tw`, `hl=zh-tw`). Gateway-
 
 **Goto tickets.** Google sometimes replaces result links with signed `google.com/goto` tickets. fcrawl prints these as `[goto] <breadcrumb>` with a `→ fcrawl scrape g:xxxxxx` line. Scrape the `g:` id directly: fcrawl resolves it while scraping.
 
+## places
+
+```bash
+fcrawl places "拉麵" --near "台中車站"
+fcrawl places "耳鼻喉科" --near 24.137,120.687 --open-now --json
+fcrawl places "cafe" --near - --radius-m 1500 --sort rating -l 3  # read one line from stdin
+fcrawl places "拉麵"                         # this Mac, after setup
+```
+
+Requires a token enabled for places. Uses only `~/.fcrawlrc` with `api_url` set to `https://fcrawl.arthurlin.dev`, not project or environment overrides. No web-search fallback, caching, automatic retries or pagination. One page costs **3 Serper credits**, including an empty page. `--near` never asks for device location. Resolving a landmark/address costs **another 3**: an unambiguous match continues automatically (6 total). Otherwise select at the prompt, or in JSON/pipes use `choose_anchor` and pass the chosen candidate's `lat,lng` to `--near` without paying for another lookup. A street address may not match; use a map pin instead of guessing.
+
+`--sort distance` (default) or `rating`, `--radius-m` and `-l/--limit` (1–20, default 5) apply to **one page**, not every place in the area. Distances are straight-line, not travel times. `--open-now` filters by regular Taiwan hours, not holiday changes or appointment availability. Unknown schedules and upcoming openings are separate. Each directions link sends the destination to Google Maps when opened; the opening device chooses the starting point.
+
+`--json` never prompts for a candidate. stdout is one object (`status`: `ok`, `empty`, `choose_anchor`, or `error`), notes and credits go to stderr. On failure check `code` and `creditsUsed`; `null` means billing is uncertain, `knownCreditsUsed` covers completed steps. Don't automatically retry. `estimated` marks estimated charges.
+
+### Optional Mac location
+
+```bash
+fcrawl setup location                # on the Mac in front of you, opt in once
+fcrawl setup location --doctor       # verify installation, no fix
+fcrawl whereami                      # time and accuracy, no gateway request
+fcrawl setup location --update       # only to replace the signed helper
+fcrawl setup location --uninstall
+```
+
+Requires Swift tools and an Apple Development signing identity; normal CLI upgrades don't rebuild the helper. Allow Location Services when prompted. If denied, check System Settings → Privacy & Security → Location Services. Use `--near` for remote sessions, other computers, or if the fix is unreliable. Once enabled, programs running as you can invoke the helper. `whereami --exact` reveals coordinates in terminal history/transcripts; use only deliberately.
+
+Exact Mac coordinates stay on the client for distance calculations. The family gateway and Serper receive search words, any landmark/address you type and the search centre rounded to three decimal places (roughly a 100 m grid, **not anonymous**). Use a public landmark. Even with no places cache, results, directions, terminal history, agent transcripts and upstream logs can reveal your location.
+
 ## resolve — goto ticket to real URL
 
 ```bash

@@ -534,7 +534,7 @@ def run_doctor(base: Path) -> int:
 
 @click.group()
 def setup():
-    """Install integrations for a new user (Claude Code hooks + skill)."""
+    """Install Claude Code integration or opt in to local Mac location."""
 
 
 @setup.command("claude-code")

@@ -54,6 +54,15 @@ fcrawl search "query" --since 7d       # only recent results; --news for news
 
 Sometimes Google hides a result's real address behind a ticket. fcrawl then shows `[goto] <site breadcrumb>` with a short id like `g:ab12cd`. To read it, run `fcrawl scrape g:ab12cd --save-temp` and fcrawl resolves the address itself.
 
+**Nearby places** (enabled gateway tokens only, no cache)
+
+```bash
+fcrawl places "拉麵" --near "台中車站"       # up to 6 Serper credits
+fcrawl places "診所" --near 24.137,120.687 --open-now --json  # 3 credits
+```
+
+Use a public landmark or coordinates on any platform. On a Mac with an Apple Development identity, opt in once with `fcrawl setup location` to omit `--near`. The gateway and Serper receive your search words and approximate location. [Privacy, operating hours and directions](docs/commands.md#places).
+
 **Reddit**
 
 ```bash

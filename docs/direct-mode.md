@@ -1,5 +1,7 @@
 # Direct mode: your own keys
 
+`fcrawl places` is gateway-only, even if a direct Serper key is configured. `fcrawl whereami` is local and does not need any key.
+
 Normally fcrawl talks to the family gateway, which holds every key (see the README). Without a `gateway_token`, fcrawl calls the services itself with keys from `~/.fcrawlrc`. A `.fcrawlrc` in the current directory takes priority over the one in your home folder.
 
 ```json

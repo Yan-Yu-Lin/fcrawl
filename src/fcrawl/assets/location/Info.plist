@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>dev.arthurlin.fcrawl-locate</string>
+    <key>CFBundleExecutable</key>
+    <string>whereami</string>
+    <key>CFBundleName</key>
+    <string>FcrawlLocate</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSLocationUsageDescription</key>
+    <string>fcrawl 只在查詢時定位一次。精確位置留在本機算距離，附近搜尋會把概略位置傳給 gateway 和 Serper。</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>fcrawl 只在查詢時定位一次。精確位置留在本機算距離，附近搜尋會把概略位置傳給 gateway 和 Serper。</string>
+</dict>
+</plist>

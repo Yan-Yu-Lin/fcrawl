@@ -14,6 +14,7 @@ dependencies = [
     "requests>=2.32.5",
     "rich>=14.2.0",
     "twscrape",
+    "tzdata>=2026.6",
     "yt-dlp>=2025.12.8",
 ]
 
