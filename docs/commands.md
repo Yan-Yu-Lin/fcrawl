@@ -54,7 +54,7 @@ Chinese queries automatically get Taiwan results (`gl=tw`, `hl=zh-tw`). Gateway-
 fcrawl places "拉麵" --near "台中車站"
 fcrawl places "耳鼻喉科" --near 24.137,120.687 --open-now --json
 fcrawl places "cafe" --near - --radius-m 1500 --sort rating -l 3  # read one line from stdin
-fcrawl places "拉麵"                         # this Mac, after setup
+fcrawl places "拉麵"                         # this computer, after setup location
 ```
 
 Requires a token enabled for places. Uses only `~/.fcrawlrc` with `api_url` set to `https://fcrawl.arthurlin.dev`, not project or environment overrides. No web-search fallback, caching, automatic retries or pagination. One page costs **3 Serper credits**, including an empty page. `--near` never asks for device location. Resolving a landmark/address costs **another 3**: an unambiguous match continues automatically (6 total). Otherwise select at the prompt, or in JSON/pipes use `choose_anchor` and pass the chosen candidate's `lat,lng` to `--near` without paying for another lookup. A street address may not match; use a map pin instead of guessing.
@@ -70,7 +70,7 @@ Search is Taiwan-first. A translated landmark name can match a different country
 ```bash
 fcrawl setup location                # on the Mac in front of you, opt in once
 fcrawl setup location --doctor       # verify installation, no fix
-fcrawl whereami                      # time and accuracy, no gateway request
+fcrawl whereami                      # time and accuracy (or "fixed"), no gateway request
 fcrawl setup location --update       # only to replace the signed helper
 fcrawl setup location --uninstall
 ```
@@ -78,6 +78,19 @@ fcrawl setup location --uninstall
 Requires Swift tools and an Apple Development signing identity; normal CLI upgrades don't rebuild the helper. Allow Location Services when prompted. If denied, check System Settings → Privacy & Security → Location Services. Use `--near` for remote sessions, other computers, or if the fix is unreliable. Once enabled, programs running as you can invoke the helper. `whereami --exact` reveals coordinates in terminal history/transcripts; use only deliberately.
 
 Exact Mac coordinates stay on the client for distance calculations. The family gateway and Serper receive search words, any landmark/address you type and the search centre rounded to three decimal places (roughly a 100 m grid, **not anonymous**). Use a public landmark. Even with no places cache, results, directions, terminal history, agent transcripts and upstream logs can reveal your location.
+
+### Fixed position (a computer that never moves)
+
+```bash
+fcrawl setup location --fixed 24.137,120.687   # desktop or server, any OS; asks once
+echo "24.137,120.687" | fcrawl setup location --fixed - --yes   # keep it out of shell history
+fcrawl whereami                                # says "fixed", no coordinates
+fcrawl setup location --clear-fixed
+```
+
+For a desktop, a home server, or any computer without Mac location: type its coordinates once and `places` without `--near` uses them. Get them from a map pin (in Google Maps, right-click the spot and copy the numbers). Not for a laptop: the position is never refreshed, so it is wrong the moment the computer moves, and it must be set again after moving house.
+
+The coordinates are stored only in `~/.fcrawl-location-fixed.json` (readable by you alone) and take priority over a Mac fix on the same computer. Everything else is the same as Mac location: the exact position stays on the client, searches send the centre rounded to three decimals, and any program running as you can use it. `--doctor` and `whereami` report that a fixed position is set without printing it; `whereami --exact` prints it.
 
 ## resolve — goto ticket to real URL
 

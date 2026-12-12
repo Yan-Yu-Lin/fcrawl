@@ -46,7 +46,7 @@ def cli(ctx):
     Common commands:
         fcrawl search "query"                       # Google search (Serper)
         fcrawl places "拉麵" --near "台中車站"      # Nearby places and directions
-        fcrawl whereami                             # Local Mac location accuracy
+        fcrawl whereami                             # Where "near me" is on this computer
         fcrawl scrape URL --save-temp               # Page to markdown file
         fcrawl reddit post URL --json               # Reddit thread + comments
         fcrawl x tweet URL --thread                 # X thread

@@ -257,3 +257,96 @@ def test_only_explicit_exact_reveals_coordinates(as_json, monkeypatch):
     if as_json:
         assert set(json.loads(safe.stdout)) == {"source", "timestamp", "horizontalAccuracyM"}
         assert json.loads(exact.stdout)["lat"] == LAT
+
+
+# MARK: fixed position (a desktop that never moves)
+
+def test_fixed_position_needs_consent_and_stays_in_one_private_file(no_real_fixed_position, monkeypatch):
+    path = no_real_fixed_position
+    monkeypatch.setattr(loc, "locate", lambda: pytest.fail("a fixed position never asks the Mac"))
+    assert loc.fixed() is None
+    refused = setup("--fixed", f"{LAT},{LNG}")
+    assert refused.exit_code != 0 and not path.exists()
+    assert "Serper" in refused.stderr and loc.TRUSTED_GATEWAY in refused.stderr
+    assert str(LAT) not in refused.output
+
+    saved = setup("--fixed", f"{LAT},{LNG}", "--yes")
+    assert saved.exit_code == 0 and str(LAT) not in saved.output and str(LNG) not in saved.output
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert loc.here() == {"source": "fixed", "lat": LAT, "lng": LNG}
+
+    doctor = setup("--doctor")
+    assert doctor.exit_code == 0 and "固定位置" in doctor.stdout and str(LAT) not in doctor.output
+    safe = CliRunner().invoke(whereami, ["--json"])
+    assert json.loads(safe.stdout) == {"source": "fixed"}
+    exact = CliRunner().invoke(whereami, ["--json", "--exact"])
+    assert json.loads(exact.stdout) == {"source": "fixed", "lat": LAT, "lng": LNG} and "紀錄" in exact.stderr
+
+    assert setup("--clear-fixed").exit_code == 0 and not path.exists()
+    assert "沒有" in setup("--clear-fixed").stdout
+
+
+def test_fixed_position_from_stdin_keeps_coordinates_out_of_arguments(no_real_fixed_position):
+    unconfirmed = CliRunner().invoke(setup_location, ["--fixed", "-"], input=f"{LAT},{LNG}\n")
+    assert unconfirmed.exit_code != 0 and not no_real_fixed_position.exists()
+    piped = CliRunner().invoke(setup_location, ["--fixed", "-", "--yes"], input=f" {LAT} , {LNG} \n")
+    assert piped.exit_code == 0 and str(LAT) not in piped.output
+    assert loc.fixed() == {"lat": LAT, "lng": LNG}
+
+
+@pytest.mark.parametrize("value", ["91,0", "0,181", "nan,1", "1,inf", "24.1", "24,120,3", "台中車站", ""])
+def test_fixed_position_rejects_anything_but_one_coordinate_pair(no_real_fixed_position, value):
+    result = setup("--fixed", value, "--yes")
+    assert result.exit_code == 2 and not no_real_fixed_position.exists()
+
+
+@pytest.mark.parametrize("flags", [("--fixed", "1,2", "--doctor"), ("--fixed", "1,2", "--clear-fixed"),
+                                   ("--clear-fixed", "--uninstall"), ("--fixed", "1,2", "--identity", SIGNER)])
+def test_fixed_position_options_do_not_combine(no_real_fixed_position, flags):
+    assert setup(*flags, "--yes").exit_code == 2 and not no_real_fixed_position.exists()
+
+
+@pytest.mark.parametrize("record, code", [
+    ({"v": 1, "consent": True, "gateway": "https://elsewhere.invalid", "lat": LAT, "lng": LNG}, "helper_untrusted"),
+    ({"v": 1, "consent": False, "gateway": loc.TRUSTED_GATEWAY, "lat": LAT, "lng": LNG}, "helper_untrusted"),
+    ({"v": 2, "consent": True, "gateway": loc.TRUSTED_GATEWAY, "lat": LAT, "lng": LNG}, "helper_untrusted"),
+    ({"v": 1, "consent": True, "gateway": loc.TRUSTED_GATEWAY, "lat": 91, "lng": LNG}, "location_invalid"),
+    ({"v": 1, "consent": True, "gateway": loc.TRUSTED_GATEWAY, "lat": True, "lng": LNG}, "location_invalid"),
+    ({"v": 1, "consent": True, "gateway": loc.TRUSTED_GATEWAY, "lat": str(LAT), "lng": LNG}, "location_invalid"),
+    ([LAT, LNG], "helper_untrusted"),
+    ("not json", "helper_io"),
+])
+def test_a_tampered_fixed_position_is_refused_not_ignored(no_real_fixed_position, monkeypatch, record, code):
+    # a broken file must not silently fall through to the Mac's own location
+    monkeypatch.setattr(loc, "locate", lambda: pytest.fail("must not fall back to a Mac fix"))
+    no_real_fixed_position.write_text(record if isinstance(record, str) else json.dumps(record))
+    no_real_fixed_position.chmod(0o600)
+    with pytest.raises(loc.LocationError) as err:
+        loc.here()
+    assert err.value.code == code and str(LAT) not in str(err.value)
+
+
+def test_fixed_position_file_must_be_private_and_not_a_link(no_real_fixed_position, tmp_path):
+    if os.name != "posix":
+        pytest.skip("POSIX file modes")
+    good = {"v": 1, "consent": True, "gateway": loc.TRUSTED_GATEWAY, "lat": LAT, "lng": LNG}
+    no_real_fixed_position.write_text(json.dumps(good))
+    no_real_fixed_position.chmod(0o644)
+    with pytest.raises(loc.LocationError) as err:
+        loc.fixed()
+    assert err.value.code == "helper_untrusted"
+    no_real_fixed_position.unlink()
+    target = tmp_path / "elsewhere.json"
+    target.write_text(json.dumps(good))
+    target.chmod(0o600)
+    no_real_fixed_position.symlink_to(target)
+    with pytest.raises(loc.LocationError):
+        loc.fixed()
+    assert setup("--fixed", "1,2", "--yes").exit_code == 1 and json.loads(target.read_text()) == good
+
+
+def test_without_a_fixed_position_the_mac_is_asked(no_real_fixed_position, monkeypatch):
+    monkeypatch.setattr(loc, "locate", lambda: {"lat": LAT, "lng": LNG, "horizontalAccuracyM": 40,
+                                                "timestamp": "2026-01-01T00:00:00Z"})
+    assert loc.here()["source"] == "mac" and loc.here()["horizontalAccuracyM"] == 40

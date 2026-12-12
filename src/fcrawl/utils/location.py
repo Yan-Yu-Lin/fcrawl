@@ -1,4 +1,5 @@
-"""Opt-in, one-shot Mac location. No project config, network client or location cache."""
+"""Opt-in location: one-shot Mac fix, or a fixed position the user typed in for a computer
+that never moves. No project config, network client or cache of Mac fixes."""
 
 from __future__ import annotations
 
@@ -30,7 +31,8 @@ _CODESIGN = "/usr/bin/codesign"
 _VERSION = 1
 
 _ERRORS = {
-    "location_required": "請在這台 Mac 的圖形登入環境執行 fcrawl setup location，SSH 不支援定位。",
+    "location_required": "這台電腦還沒設定位置。Mac：在圖形登入環境執行 fcrawl setup location（SSH 不支援定位）；"
+                         "不會移動的電腦：fcrawl setup location --fixed LAT,LNG。",
     "location_disabled": "定位服務已關閉。請到「系統設定 → 隱私權與安全性 → 定位服務」開啟。",
     "location_denied": "定位被拒絕或受限制。請檢查「系統設定 → 隱私權與安全性 → 定位服務」的 FcrawlLocate。",
     "location_not_determined": "尚未授權定位。請在 Mac 上執行 fcrawl setup location 以要求授權。",
@@ -317,3 +319,82 @@ def locate() -> dict:
     with _safe_io():
         data = _invoke(_home(), "--locate")
         return _fix(data, datetime.now(timezone.utc))
+
+
+# MARK: fixed position (a desktop that never moves; the only choice off macOS)
+
+_FIXED = ".fcrawl-location-fixed.json"
+
+
+def _fixed_path() -> Path:
+    # Same rule as places._credentials: a project directory or HOME override
+    # must not choose where "near me" is. Path.home() is the fallback off Unix.
+    try:
+        import pwd
+
+        return Path(pwd.getpwuid(os.getuid()).pw_dir) / _FIXED
+    except (ImportError, KeyError):
+        return Path.home() / _FIXED
+
+
+def _own_private(path: Path) -> None:
+    if os.name == "posix":
+        _check_path(path, private=True)
+    elif not path.is_file() or path.is_symlink():
+        raise LocationError("helper_untrusted")
+
+
+def fixed() -> dict | None:
+    """The position stored by `fcrawl setup location --fixed`, or None when unset."""
+    with _safe_io():
+        path = _fixed_path()
+        if not os.path.lexists(path):
+            return None
+        _own_private(path)
+        record = json.loads(path.read_bytes())
+        if (not isinstance(record, dict) or record.get("v") != 1 or record.get("consent") is not True
+                or record.get("gateway") != TRUSTED_GATEWAY):
+            raise LocationError("helper_untrusted")
+        for key, limit in (("lat", 90), ("lng", 180)):
+            value = record.get(key)
+            if type(value) not in (int, float) or not math.isfinite(value) or abs(value) > limit:
+                raise LocationError("location_invalid")
+        return {"lat": float(record["lat"]), "lng": float(record["lng"])}
+
+
+def set_fixed(lat: float, lng: float) -> None:
+    """Called only after CLI confirmation. The file never leaves this computer."""
+    if not all(math.isfinite(v) for v in (lat, lng)) or abs(lat) > 90 or abs(lng) > 180:
+        raise LocationError("location_invalid")
+    with _safe_io():
+        path = _fixed_path()
+        if os.path.lexists(path):
+            _own_private(path)  # never write through a symlink or someone else's file
+        record = {"v": 1, "consent": True, "gateway": TRUSTED_GATEWAY, "lat": lat, "lng": lng}
+        temp = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".fcrawl-", delete=False)  # 0600
+        staged = Path(temp.name)
+        try:
+            with temp:
+                temp.write(json.dumps(record).encode("utf-8"))
+            staged.replace(path)
+        finally:
+            staged.unlink(missing_ok=True)
+
+
+def clear_fixed() -> bool:
+    with _safe_io():
+        path = _fixed_path()
+        if not os.path.lexists(path):
+            return False
+        _own_private(path)
+        path.unlink()
+        return True
+
+
+def here() -> dict:
+    """Where "near me" is on this computer: the fixed position when one is set, else one
+    Mac fix. `source` is "fixed" or "mac"; only a Mac fix has an accuracy and a timestamp."""
+    position = fixed()
+    if position is not None:
+        return {"source": "fixed", **position}
+    return {"source": "mac", **locate()}

@@ -15,7 +15,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(cmd.Path, 'home', lambda: tmp_path)
     config = tmp_path / '.fcrawlrc'
     config.write_text(json.dumps({'gateway_token': 'fgw_test', 'api_url': cmd.TRUSTED_GATEWAY}))
-    monkeypatch.setattr(cmd, 'locate', lambda: pytest.fail('must not use Mac location'))
+    monkeypatch.setattr(cmd, 'here', lambda: pytest.fail("must not use this computer's location"))
     monkeypatch.setattr(httpx.AsyncClient, 'post', lambda *a, **k: pytest.fail('unexpected paid lookup'))
     return config
 
@@ -60,13 +60,27 @@ def test_rounds_only_at_transport_boundary(home, monkeypatch, tmp_path):
     project.mkdir()
     monkeypatch.chdir(project)
     (project / '.fcrawlrc').write_text('{"api_url":"https://wrong.invalid","gateway_token":"fgw_bad"}')
-    monkeypatch.setattr(cmd, 'locate', lambda: dict(lat=24.137289, lng=120.686924, horizontalAccuracyM=77))
+    monkeypatch.setattr(cmd, 'here', lambda: dict(source='mac', lat=24.137289, lng=120.686924,
+                                                  horizontalAccuracyM=77))
     bodies = requests(monkeypatch, page(STATION))
     data = run_json('--radius-m', '5')
     assert bodies == [{'mode': 'nearby', 'q': '拉麵', 'lat': 24.137, 'lng': 120.687}]
     assert data['origin'] == {'source': 'mac', 'accuracyM': 77}
     assert data['results'][0]['distanceM'] < 2
     assert '24.137289' not in json.dumps(data) and 'origin=' not in data['results'][0]['directionsUrl']
+
+
+def test_fixed_position_is_the_origin_and_stays_local(home, monkeypatch):
+    monkeypatch.setattr(cmd, 'here', lambda: dict(source='fixed', lat=24.137289, lng=120.686924))
+    bodies = requests(monkeypatch, page(STATION))
+    data = run_json('--radius-m', '5')
+    assert bodies == [{'mode': 'nearby', 'q': '拉麵', 'lat': 24.137, 'lng': 120.687}]
+    assert data['origin'] == {'source': 'fixed'}
+    assert data['results'][0]['distanceM'] < 2 and 'similar_distances' not in data['warnings']
+    assert '24.137289' not in json.dumps(data) and 'origin=' not in data['results'][0]['directionsUrl']
+    requests(monkeypatch, page(STATION))
+    text = CliRunner().invoke(cli, ['places', '拉麵'])
+    assert text.exit_code == 0 and '固定位置' in text.stdout and '24.137289' not in text.output
 
 
 @pytest.mark.parametrize('value', ['nan,120', '24.3,', '91,0', '0,181', '24 120', '24,120,4', '1,inf', '24,bad'])

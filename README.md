@@ -61,7 +61,7 @@ fcrawl places "拉麵" --near "台中車站"       # up to 6 Serper credits
 fcrawl places "診所" --near 24.137,120.687 --open-now --json  # 3 credits
 ```
 
-Use a public landmark or coordinates on any platform. On a Mac with an Apple Development identity, opt in once with `fcrawl setup location` to omit `--near`. The gateway and Serper receive your search words and approximate location. [Privacy, operating hours and directions](docs/commands.md#places).
+Use a public landmark or coordinates on any platform. To omit `--near`, opt in once: `fcrawl setup location` on a Mac with an Apple Development identity (one fix per search), or `fcrawl setup location --fixed LAT,LNG` on a computer that never moves (any OS). The gateway and Serper receive your search words and approximate location. [Privacy, operating hours and directions](docs/commands.md#places).
 
 **Reddit**
 

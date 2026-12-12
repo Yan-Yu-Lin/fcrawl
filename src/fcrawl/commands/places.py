@@ -16,7 +16,7 @@ import click
 import httpx
 
 from ..utils.config import gateway_headers, gateway_url
-from ..utils.location import TRUSTED_GATEWAY, LocationError, locate
+from ..utils.location import TRUSTED_GATEWAY, LocationError, here
 from ..utils.places import anchors, listing
 
 
@@ -164,10 +164,13 @@ def _options(candidates: list[dict]) -> None:
 def _run(search: Search, query: str, near: str | None, interactive: bool, **filters) -> dict:
     accuracy = None
     if near is None:
-        fix = locate()
+        fix = here()
         lat, lng = fix["lat"], fix["lng"]
-        accuracy = fix["horizontalAccuracyM"]
-        origin = {"source": "mac", "accuracyM": math.ceil(accuracy)}
+        if fix["source"] == "fixed":
+            origin = {"source": "fixed"}
+        else:
+            accuracy = fix["horizontalAccuracyM"]
+            origin = {"source": "mac", "accuracyM": math.ceil(accuracy)}
     else:
         near = _query(sys.stdin.readline(2048) if near == "-" else near)
         pair = _coordinates(near)
@@ -229,6 +232,8 @@ def _display(page: dict) -> None:
         if origin["source"] == "mac":
             label = "Mac 約略定位" if origin["accuracyM"] > 100 else "Mac 定位"
             label += f"（精度約 {origin['accuracyM']} m）"
+        elif origin["source"] == "fixed":
+            label = "這台電腦的固定位置"
         elif origin["source"] == "landmark":
             label = origin["name"]
         elif origin["source"] == "address":
@@ -273,16 +278,17 @@ class PlacesCommand(click.Command):
 
 @click.command(cls=PlacesCommand)
 @click.argument("query")
-@click.option("--near", help="Landmark, lat,lng or - for stdin. Never reads this Mac's location.")
+@click.option("--near", help="Landmark, lat,lng or - for stdin. Never reads this computer's own location.")
 @click.option("--open-now", is_flag=True, help="Show scheduled open places; list unknown hours separately.")
 @click.option("--sort", type=click.Choice(["distance", "rating"]), default="distance", show_default=True)
 @click.option("--radius-m", type=click.IntRange(min=1), help="Straight-line radius in metres.")
 @click.option("-l", "--limit", type=click.IntRange(1, 20), default=5, show_default=True)
 @click.option("--json", "as_json", is_flag=True, help="Single JSON document; never prompt for a landmark.")
 def places(query, near, as_json, **filters):
-    """Find places near this Mac (setup location) or --near a landmark/coordinates.
+    """Find places near this computer (setup location) or --near a landmark/coordinates.
 
-    One page costs 3 Serper credits. A landmark lookup costs 3 more; if unambiguous,
+    Without --near: a fixed position if one was set (setup location --fixed), else one
+    Mac fix. One page costs 3 Serper credits. A landmark lookup costs 3 more; if unambiguous,
     both steps run automatically. No cache. Sends search words and rounded location
     to the family gateway and Serper. Use public landmarks instead of private addresses.
     """
