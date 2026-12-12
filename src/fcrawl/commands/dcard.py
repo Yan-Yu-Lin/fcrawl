@@ -20,7 +20,8 @@ from rich.console import Console
 from ..utils.output import Progress, SpinnerColumn, TextColumn
 
 from ..utils.cache import cache_key, read_cache, write_cache
-from ..utils.config import firecrawl_call
+from ..utils.config import firecrawl_call, is_gateway
+from .scrape import scrape_with_gateway
 from ..utils.output import resolve_pretty, save_to_file
 
 # Progress/errors on stderr so `--json | jq` and `> file` stay clean
@@ -71,17 +72,22 @@ def fetch_json(url: str, timeout: int, no_cache: bool) -> Any:
     for attempt in (1, 2):
         stats["requests"] += 1
         try:
-            result = firecrawl_call(
-                lambda client: client.scrape(
-                    url, formats=["markdown"], timeout=timeout * 1000,
-                    # --no-cache must also skip the gateway's cache; maxAge=0 is
-                    # the Firecrawl-native way to say that (ignored by Firecrawl
-                    # itself for these JSON endpoints, honoured by the gateway)
-                    **({"max_age": 0} if no_cache else {}),
+            if is_gateway():
+                result = scrape_with_gateway(url, {"formats": ["markdown"]}, timeout, False, no_cache)
+            else:
+                result = firecrawl_call(
+                    lambda client: client.scrape(
+                        url, formats=["markdown"], timeout=timeout * 1000,
+                        # --no-cache must also skip the gateway's cache; maxAge=0 is
+                        # the Firecrawl-native way to say that (ignored by Firecrawl
+                        # itself for these JSON endpoints, honoured by the gateway)
+                        **({"max_age": 0} if no_cache else {}),
+                    )
                 )
-            )
             break
         except Exception as exc:
+            if is_gateway():
+                raise  # an upstream timeout may already have consumed credits
             # Firecrawl occasionally stalls on these endpoints; one retry
             # (which the pool may route to another key) almost always works.
             if attempt == 1 and "timed out" in str(exc).lower():

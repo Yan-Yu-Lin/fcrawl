@@ -49,26 +49,29 @@ INDEX_RESULTS = [
 def env(tmp_path, monkeypatch):
     """Gateway mode, fresh cache dir, every HTTP call recorded."""
     monkeypatch.chdir(tmp_path)
-    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "https://gw.example", "gateway_token": "fgw_t_secret"}))
+    monkeypatch.delenv("FIRECRAWL_API_URL", raising=False)
+    gateway = "https://fcrawl.arthurlin.dev"
+    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": gateway, "gateway_token": "fgw_t_secret"}))
     monkeypatch.setattr(cache_mod, "CACHE_DIR", tmp_path / "cache")
     monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
     monkeypatch.delenv("SERPER_API_KEY", raising=False)
     monkeypatch.delenv("FCRAWL_GATEWAY_TOKEN", raising=False)
-    calls: dict[str, list] = {"post": [], "get": []}
+    calls: dict[str, list] = {"post": [], "research": []}
     state = {"scholar": lambda payload, page: R(200, {"organic": SCHOLAR_ITEMS if page == 1 else [],
                                                        "gw": {"gwType": "scholar", "gwCreditsUsed": 1, "gwCached": False}}),
              "index": lambda url, params: R(200, {"success": True, "results": INDEX_RESULTS})}
 
-    def post(url, headers=None, json=None, timeout=None):
-        calls["post"].append((url, dict(headers or {}), json))
+    def request(self, method, url, *, headers, json, allow_redirects, **kwargs):
+        assert method.upper() == "POST" and not allow_redirects
+        if url == gateway + "/gw/research":
+            assert headers["Authorization"] == "Bearer fgw_t_secret"
+            calls["research"].append(json)
+            return state["index"](json["op"], json)
+        assert url == gateway + "/gw/search"
+        calls["post"].append((url, dict(headers), json))
         return state["scholar"](json, json.get("page", 1))
 
-    def get(url, params=None, headers=None, timeout=None):
-        calls["get"].append((url, dict(params or {}), dict(headers or {})))
-        return state["index"](url, params or {})
-
-    monkeypatch.setattr(P.requests, "post", post)
-    monkeypatch.setattr(P.requests, "get", get)
+    monkeypatch.setattr(P.requests.Session, "request", request)
     return calls, state, tmp_path
 
 
@@ -172,14 +175,12 @@ def test_search_gateway_sends_scholar_type_and_index_filters(env):
               "--authors", "Vaswani")
     assert res.exit_code == 0, res.output
     url, headers, payload = calls["post"][0]
-    assert url == "https://gw.example/gw/search"
+    assert url == "https://fcrawl.arthurlin.dev/gw/search"
     assert payload == {"q": "transformer attention", "num": 10, "type": "scholar", "as_ylo": 2020, "as_yhi": 2024}
     assert headers["X-API-KEY"] == "fgw_t_secret"
-    gurl, params, gheaders = calls["get"][0]
-    assert gurl == P.RESEARCH_ENDPOINT
-    assert params == {"query": "transformer attention", "k": 10, "authors": "Vaswani", "categories": "cs.LG",
-                      "from": "2020-01-01", "to": "2024-12-31"}
-    assert "Authorization" not in gheaders  # the gateway token never goes to Firecrawl
+    assert calls["research"] == [{"op": "search", "query": "transformer attention", "k": 10,
+                                  "authors": "Vaswani", "categories": "cs.LG",
+                                  "from": "2020-01-01", "to": "2024-12-31"}]
     assert "credits: 1 Serper (Scholar)" in res.output
     assert "scholar+index" in res.output and "cited 200000" in res.output
     assert "fcrawl scrape https://arxiv.org/pdf/1706.03762 --save-temp" in res.output
@@ -191,9 +192,9 @@ def test_search_is_the_default_subcommand_and_caches(env):
     calls, _, _ = env
     assert run("q one").exit_code == 0
     assert run("search", "q one").exit_code == 0
-    assert len(calls["post"]) == 1 and len(calls["get"]) == 1  # second run: local cache
+    assert len(calls["post"]) == 1 and len(calls["research"]) == 1  # second run: local cache
     assert run("q one", "--no-cache").exit_code == 0
-    assert calls["post"][-1][1].get("X-No-Cache") == "1" and len(calls["get"]) == 2
+    assert calls["post"][-1][1].get("X-No-Cache") == "1" and len(calls["research"]) == 2
 
 
 def test_search_scholar_pages_cost_one_credit_each(env):
@@ -205,7 +206,7 @@ def test_search_scholar_pages_cost_one_credit_each(env):
     assert res.exit_code == 0, res.output
     assert [c[2].get("page", 1) for c in calls["post"]] == [1, 2, 3]
     data = stdout_json(res)
-    assert data["meta"]["scholarCredits"] == 3 and not calls["get"]
+    assert data["meta"]["scholarCredits"] == 3 and not calls["research"]
 
 
 def test_search_direct_mode_uses_serper_scholar(env, monkeypatch):
@@ -262,7 +263,7 @@ def test_search_input_checks(env):
     assert run("q", "--since", "2025", "--until", "2020").exit_code != 0
     assert run("q", "-l", "0").exit_code != 0
     assert run(" ").exit_code != 0
-    assert not calls["post"] and not calls["get"]
+    assert not calls["post"] and not calls["research"]
 
 
 def test_search_json_shape(env):
@@ -276,15 +277,14 @@ def test_search_json_shape(env):
 # --- read / show / related ----------------------------------------------------------
 
 
-def test_read_encodes_doi_and_prints_passages(env):
+def test_read_sends_doi_and_prints_passages(env):
     calls, state, _ = env
     state["index"] = lambda url, params: R(200, {"success": True, "paper": {"title": "T"}, "paperId": "1",
                                                  "query": params.get("query"),
                                                  "passages": [{"text": "passage one", "score": 0.5}]})
     res = run("read", "doi:10.1038/nature14539", "-q", "what?", "-k", "2")
     assert res.exit_code == 0, res.output
-    url, params, _ = calls["get"][0]
-    assert url.endswith("/papers/doi:10.1038%2Fnature14539") and params == {"query": "what?", "k": 2}
+    assert calls["research"] == [{"op": "read", "id": "doi:10.1038/nature14539", "query": "what?", "k": 2}]
     assert "passage one" in res.output and "score 0.500" in res.output
 
 
@@ -306,16 +306,17 @@ def test_related_defaults_intent_to_title(env):
     calls, state, _ = env
 
     def index(url, params):
-        if url.endswith("/similar"):
+        if url == "related":
             return R(200, {"success": True, "results": INDEX_RESULTS[1:], "poolSize": 1, "truncated": False})
         return R(200, {"success": True, "paper": {"title": "Attention Is All You Need", "ids": {"arxiv": ["1706.03762"]}}})
 
     state["index"] = index
     res = run("related", "1706.03762", "--mode", "citers", "-l", "5")
     assert res.exit_code == 0, res.output
-    url, params, _ = calls["get"][1]
-    assert url.endswith("/papers/arxiv:1706.03762/similar")
-    assert params == {"intent": "Attention Is All You Need", "mode": "citers", "k": 5}
+    assert calls["research"] == [
+        {"op": "show", "id": "arxiv:1706.03762"},
+        {"op": "related", "id": "arxiv:1706.03762", "intent": "Attention Is All You Need", "mode": "citers", "k": 5},
+    ]
     assert "Off-target effects" in res.output
 
 
@@ -522,7 +523,7 @@ def test_r1_terminal_controls_stripped_and_markup_safe(env):
     calls, state, _ = env
 
     def index(url, params):
-        if url.endswith("/similar"):
+        if url == "related":
             return R(200, {"success": True, "results": [{"primaryId": "pmid:1", "ids": {}, "title": "T\x1b]52;c;ZXZpbA==\x07x",
                                                          "abstract": "a"}]})
         return R(200, {"success": True, "paper": {"title": "[/bold] broken [red"}})

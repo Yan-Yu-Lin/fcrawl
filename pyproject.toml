@@ -1,6 +1,6 @@
 [project]
 name = "fcrawl"
-version = "0.2.0"
+version = "0.3.0"
 description = "Web search, scraping, Reddit, X, YouTube and Dcard from the terminal, built for AI coding agents"
 readme = "README.md"
 requires-python = ">=3.11"

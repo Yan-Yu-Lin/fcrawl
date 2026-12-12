@@ -7,6 +7,13 @@ description: How to do ANY web task on this machine — nearby places (附近、
 
 `fcrawl` is Arthur's own CLI (Firecrawl + Serper + yt-dlp + Reddit + X + Dcard) built for agents. The built-in WebSearch/WebFetch tools summarise pages through a sub-model; fcrawl gives you the real content. A hook denies WebSearch/WebFetch until this skill has been loaded in the current agent; after that they are allowed if you still need them, but you almost never will.
 
+## Gateway v2 (CLI 0.3+)
+
+- In gateway mode all web work goes through `fcrawl.arthurlin.dev`. This includes `dev`, Reddit, YouTube, research metadata and supported public PDF downloads. No local account, browser cookies or direct-network fallback. Do not switch X providers. Local ASR needs direct mode.
+- Duet: up to 24 concurrent requests and 240/minute shared by all agents. Use modest batches; YouTube and PDF each have separate smaller worker pools. Daily budgets still apply. Do not retry quota or unknown-cost failures. Use the retry delay on token_busy. Keep X requests sequential.
+- For a full paper use `fcrawl papers pdf ID -o paper.pdf` (16 MiB max on supported public hosts); a listing alone does not mean you read it. Prefer arXiv HTML over a truncated PDF scrape. Do not forward private library links or credentials.
+- If YouTube denies captions, `fcrawl scrape VIDEO_URL --save-temp` may contain the transcript; inspect it before claiming success.
+
 ## Hard rules (these survive compaction — keep them in mind)
 
 1. **Never WebSearch / WebFetch / Firecrawl MCP.** Use `fcrawl` via Bash.

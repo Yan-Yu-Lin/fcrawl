@@ -5,7 +5,8 @@ import sys
 from typing import Optional
 
 import click
-import yt_dlp
+from . import yt_remote
+from ..utils.config import is_gateway
 from ..utils.output import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
@@ -32,6 +33,11 @@ class YouTubeSearcher:
         """Search YouTube videos and return normalized metadata"""
         if limit < 1:
             return {"error": "limit must be >= 1"}
+
+        if is_gateway():
+            return yt_remote.listing(op="search", query=query, limit=limit, sort=sort_by, with_dates=with_dates)
+
+        import yt_dlp
 
         search_scheme = "ytsearchdate" if sort_by == "date" else "ytsearch"
 
@@ -176,7 +182,7 @@ def _build_plain_output(result: dict) -> str:
     "--limit",
     type=int,
     default=20,
-    help="Number of videos to return (default: 20)",
+    help="Videos to return (default 20; gateway max 50 or 20 with dates)",
 )
 @click.option(
     "-s",

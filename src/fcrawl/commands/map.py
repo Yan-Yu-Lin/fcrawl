@@ -4,7 +4,8 @@ import click
 from ..utils.output import Progress, SpinnerColumn, TextColumn
 from typing import Optional
 
-from ..utils.config import firecrawl_call
+from ..utils.config import firecrawl_call, is_gateway
+from ..utils.remote import gateway_post
 from ..utils.output import handle_output, console, resolve_pretty
 
 
@@ -57,7 +58,14 @@ def map_site(
         task = progress.add_task(f"Mapping {url}...", total=None)
 
         try:
-            result = firecrawl_call(lambda client: client.map(url, **map_options))
+            if is_gateway():
+                response = gateway_post("/v2/map", {"url": url, **map_options})
+                data = response.json()
+                if not response.ok or not data.get("success"):
+                    raise RuntimeError(data.get("error", "gateway map failed"))
+                links = data.get("links")
+            else:
+                links = firecrawl_call(lambda client: client.map(url, **map_options)).links
 
             progress.stop()
 
@@ -71,28 +79,28 @@ def map_site(
                     return str(link)
 
             # Process results
-            if hasattr(result, "links") and result.links:
-                console.print(f"[green]✓ Found {len(result.links)} URLs[/green]")
+            if links:
+                console.print(f"[green]✓ Found {len(links)} URLs[/green]")
 
                 if pretty and not output and not json_output:
                     # Display as clean list (no table)
                     console.print(f"\n[bold]Site Map - {url}[/bold]", justify="center")
                     console.print("─" * 60)
 
-                    for i, link in enumerate(result.links[:50], 1):
+                    for i, link in enumerate(links[:50], 1):
                         url_str = get_url(link)
                         console.print(f"[dim]{i:3}.[/dim] [cyan]{url_str}[/cyan]")
 
                     console.print("─" * 60)
 
-                    if len(result.links) > 50:
+                    if len(links) > 50:
                         console.print(
-                            f"[dim]... and {len(result.links) - 50} more URLs[/dim]"
+                            f"[dim]... and {len(links) - 50} more URLs[/dim]"
                         )
 
                 # Handle file/JSON output
                 if output or json_output:
-                    links_data = [{"url": get_url(link)} for link in result.links]
+                    links_data = [{"url": get_url(link)} for link in links]
                     handle_output(
                         links_data,
                         output_file=output,

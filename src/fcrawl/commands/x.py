@@ -28,7 +28,10 @@ console = Console()
 # 'twscrape' (local cookies) stays the default, unless .fcrawlrc has a
 # gateway_token: then the family gateway holds the cookies and is the default.
 PROVIDER_CHOICES = ['twscrape', 'twitterapi', 'gateway']
-PROVIDER_DEFAULT = 'gateway' if is_gateway() else 'twscrape'
+def _provider(ctx, param, value):
+    if is_gateway() and value not in (None, 'gateway'):
+        raise click.UsageError("Gateway mode requires --provider gateway")
+    return value or ('gateway' if is_gateway() else 'twscrape')
 
 
 def _format_unlock(dt) -> str:
@@ -289,7 +292,8 @@ def x():
         fcrawl x tweets anthropic --limit 20
         fcrawl x accounts
     """
-    pass
+    if is_gateway() and click.get_current_context().invoked_subcommand in ("diagnose", "accounts"):
+        raise click.UsageError("Local X account operations require direct mode")
 
 
 @x.command(name='diagnose')
@@ -311,7 +315,7 @@ def x_diagnose():
 @click.option('--limit', '-l', type=int, default=20, help='Maximum number of results')
 @click.option('--sort', type=click.Choice(['top', 'latest', 'photos', 'videos']), default='top',
               help='Sort order (default: top)')
-@click.option('--provider', type=click.Choice(PROVIDER_CHOICES), default=PROVIDER_DEFAULT,
+@click.option('--provider', type=click.Choice(PROVIDER_CHOICES), callback=_provider,
               help='Backend: twscrape (local cookies), twitterapi (paid), gateway (family gateway; default when gateway_token is set).')
 @click.option('-o', '--output', help='Save output to file')
 @click.option('--json', 'json_output', is_flag=True, help='Output as JSON')
@@ -419,7 +423,7 @@ def x_search(query: str, limit: int, sort: str, provider: str, output: Optional[
 @click.option('--thread', is_flag=True, help='Fetch full thread (author replies)')
 @click.option('--with-replies', is_flag=True, help='Include replies from other users (use with --thread)')
 @click.option('--reply-limit', type=int, default=30, help='Max replies to fetch (default: 30)')
-@click.option('--provider', type=click.Choice(PROVIDER_CHOICES), default=PROVIDER_DEFAULT,
+@click.option('--provider', type=click.Choice(PROVIDER_CHOICES), callback=_provider,
               help='Backend: twscrape (local cookies), twitterapi (paid), gateway (family gateway; default when gateway_token is set).')
 @click.option('-o', '--output', help='Save output to file')
 @click.option('--json', 'json_output', is_flag=True, help='Output as JSON')
@@ -861,7 +865,7 @@ def x_article(id_or_url: str, output: Optional[str], json_output: bool, raw: boo
 
 @x.command(name='user')
 @click.argument('handle')
-@click.option('--provider', type=click.Choice(PROVIDER_CHOICES), default=PROVIDER_DEFAULT,
+@click.option('--provider', type=click.Choice(PROVIDER_CHOICES), callback=_provider,
               help='Backend: twscrape (local cookies), twitterapi (paid), gateway (family gateway; default when gateway_token is set).')
 @click.option('-o', '--output', help='Save output to file')
 @click.option('--json', 'json_output', is_flag=True, help='Output as JSON')
@@ -944,7 +948,7 @@ def x_user(handle: str, provider: str, output: Optional[str], json_output: bool)
 @x.command(name='tweets')
 @click.argument('handle')
 @click.option('--limit', '-l', type=int, default=20, help='Maximum number of tweets')
-@click.option('--provider', type=click.Choice(PROVIDER_CHOICES), default=PROVIDER_DEFAULT,
+@click.option('--provider', type=click.Choice(PROVIDER_CHOICES), callback=_provider,
               help='Backend: twscrape (local cookies), twitterapi (paid), gateway (family gateway; default when gateway_token is set).')
 @click.option('-o', '--output', help='Save output to file')
 @click.option('--json', 'json_output', is_flag=True, help='Output as JSON')

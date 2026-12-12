@@ -17,12 +17,14 @@ from ..utils.output import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
 from ..utils.cache import cache_key, read_cache, write_cache
-from ..utils.output import save_to_file, resolve_pretty
-from ..utils.reddit_client import RedditClient
+from ..utils.output import err_console, save_to_file, resolve_pretty
+from ..utils.reddit_client import (
+    REDDIT_POST_URL_RE, REDDIT_SHORT_URL_RE, SHARE_RE, RedditClient,
+)
 
 console = Console()
 
-POST_ID_RE = re.compile(r"^[a-z0-9]{5,10}$", re.IGNORECASE)
+POST_ID_RE = re.compile(r"^[a-z0-9]{5,10}$", re.IGNORECASE | re.ASCII)
 
 
 # ---------------------------------------------------------------------------
@@ -118,71 +120,36 @@ def _normalize_username(username: str) -> str:
     return value
 
 
-def _is_share_target(target: str) -> bool:
-    """Return True when target matches Reddit /s/ share URL pattern."""
-    return bool(
-        re.fullmatch(
-            r"(?:(?:https?://)?(?:www\.|old\.)?reddit\.com)?/r/[^/]+/s/[^/]+",
-            target,
-            re.IGNORECASE,
-        )
-    )
-
-
-def _resolve_share_target(target: str, client: RedditClient) -> str:
-    """Resolve Reddit /s/ share URL via HTTP redirect."""
-    if target.startswith("/"):
-        target = f"https://www.reddit.com{target}"
-    elif not target.startswith("http://") and not target.startswith("https://"):
-        target = f"https://{target}"
-
-    resolved = client.resolve_share_url(target)
-    return resolved.split("?")[0].split("#")[0].strip().rstrip("/")
-
-
-def _parse_post_target(url_or_id: str, client: Optional[RedditClient] = None) -> str:
-    """Extract post path from URL/short URL/path/post ID.
-
-    Accepted inputs:
-    - https://www.reddit.com/r/<sub>/comments/<id>/<slug>/
-    - https://old.reddit.com/r/<sub>/comments/<id>/<slug>/
-    - https://www.reddit.com/r/<sub>/s/<token>
-    - https://reddit.com/comments/<id>
-    - https://redd.it/<id>
-    - /r/<sub>/comments/<id>/<slug>/
-    - <id>
-
-    Returns:
-        comments/<id>
-    """
-    target = url_or_id.strip().split("?")[0].split("#")[0].strip().rstrip("/")
-
-    if client and _is_share_target(target):
-        try:
-            target = _resolve_share_target(target, client)
-        except Exception as exc:
-            raise ValueError(
-                f"Cannot resolve Reddit share URL: {url_or_id} ({exc})"
-            ) from exc
+def _parse_post_target(
+    url_or_id: str, client: Optional[RedditClient] = None, *,
+    cache_only: bool = False, no_cache: bool = False,
+) -> str:
+    """Extract a canonical post path, resolving /s/ links only on a cache miss."""
+    target = url_or_id.strip().split("?", 1)[0].split("#", 1)[0].rstrip("/")
+    share = SHARE_RE.fullmatch(target)
+    if share and client:
+        key = cache_key(share[1])
+        cached = None if no_cache else read_cache("reddit-share", key)
+        if cached is not None:
+            target = cached["target"]
+        elif cache_only:
+            raise ValueError("Reddit share not in cache")
+        else:
+            try:
+                target = client.resolve_share_url(share[1])
+            except Exception as exc:
+                raise ValueError(f"Cannot resolve Reddit share URL: {exc}") from exc
+            write_cache("reddit-share", key, {"target": target})
 
     if POST_ID_RE.fullmatch(target):
         return f"comments/{target.lower()}"
-
-    if target.startswith("/"):
-        match = re.search(r"/comments/([a-z0-9]+)", target, re.IGNORECASE)
-        if match:
-            return f"comments/{match.group(1).lower()}"
-
-    full_url_patterns = [
-        r"(?:https?://)?(?:www\.|old\.)?reddit\.com/(?:r/[^/]+/)?comments/([a-z0-9]+)",
-        r"(?:https?://)?redd\.it/([a-z0-9]+)",
-    ]
-    for pattern in full_url_patterns:
-        match = re.search(pattern, target, re.IGNORECASE)
-        if match:
-            return f"comments/{match.group(1).lower()}"
-
-    raise ValueError(f"Cannot parse Reddit URL/ID: {url_or_id}")
+    post = REDDIT_POST_URL_RE.match(target)
+    if post:
+        return f"comments/{post[2].lower()}"
+    short = REDDIT_SHORT_URL_RE.match(target)
+    if short:
+        return f"comments/{short[1].lower()}"
+    raise ValueError("Cannot parse Reddit URL/ID")
 
 
 def _print_json_or_save(
@@ -214,7 +181,7 @@ def _fetch_with_cache(
     if not no_cache:
         cached = read_cache(cache_bucket, key)
         if cached is not None:
-            console.print("[dim]Using cached result[/dim]")
+            err_console.print("[dim]Using cached result[/dim]")
             return cached, True
 
     if cache_only:
@@ -823,11 +790,11 @@ def reddit_search(
     posts = listing.get("children", [])
     next_after = listing.get("after")
 
-    if not posts:
+    if not posts and not (json_output or output):
         console.print("[yellow]No results found[/yellow]")
         return
 
-    console.print(f"[green]Found {len(posts)} results[/green]")
+    err_console.print(f"[green]Found {len(posts)} results[/green]")
 
     if json_output or output:
         output_data = {
@@ -927,7 +894,9 @@ def reddit_post(
     client = RedditClient()
 
     try:
-        path = _parse_post_target(url_or_id, client=client)
+        path = _parse_post_target(
+            url_or_id, client=client, cache_only=cache_only, no_cache=no_cache,
+        )
     except ValueError as exc:
         console.print(f"[red]{exc}[/red]")
         raise click.Abort()
@@ -1102,11 +1071,11 @@ def reddit_subreddit(
     listing = result.get("data", {})
     posts = listing.get("children", [])
     next_after = listing.get("after")
-    if not posts:
+    if not posts and not (json_output or output):
         console.print(f"[yellow]No posts found in r/{subreddit_name}[/yellow]")
         return
 
-    console.print(f"[green]Found {len(posts)} posts in r/{subreddit_name}[/green]")
+    err_console.print(f"[green]Found {len(posts)} posts in r/{subreddit_name}[/green]")
 
     if json_output or output:
         output_data = {
@@ -1276,11 +1245,11 @@ def reddit_user(
     listing = activity_data.get("data", {})
     items = listing.get("children", [])
     next_after = listing.get("after")
-    if not items:
+    if not items and not (json_output or output):
         console.print(f"[yellow]No activity found for u/{user_name}[/yellow]")
         return
 
-    console.print(f"[green]Found {len(items)} items from u/{user_name}[/green]")
+    err_console.print(f"[green]Found {len(items)} items from u/{user_name}[/green]")
 
     if json_output or output:
         output_data = {

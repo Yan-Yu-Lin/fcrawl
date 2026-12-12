@@ -16,6 +16,7 @@ from typing import Any
 
 import click
 import requests
+from ..utils.remote import post_checked
 from rich.console import Console
 from twscrape import Tweet, User
 from twscrape.models import parse_tweets, parse_users
@@ -40,7 +41,7 @@ def gql(op: str, variables: dict[str, Any], cursor: str | None = None) -> dict:
     if cursor:
         body["cursor"] = cursor
     try:
-        resp = requests.post(f"{gateway_url(config)}/gw/x/gql", json=body,
+        resp = post_checked(f"{gateway_url(config)}/gw/x/gql", json=body,
                              headers=gateway_headers(config), timeout=TIMEOUT)
     except InsecureGatewayURL as exc:
         raise GatewayXError(str(exc), cause="insecure_url") from None

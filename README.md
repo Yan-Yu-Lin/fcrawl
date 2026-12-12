@@ -1,5 +1,7 @@
 # fcrawl
 
+With CLI 0.3 and Gateway v2, gateway-mode runtime requires only `https://fcrawl.arthurlin.dev`. Install still needs GitHub and package access. Reddit, YouTube metadata/captions, developer and paper indexes now run remotely. Use `fcrawl papers pdf ID -o paper.pdf` for supported open PDFs (16 MiB maximum). Direct mode remains available without a gateway token. Local X providers and audio transcription require direct mode. On a full queue the CLI briefly retries only explicit pre-dispatch rejections; exhausted budgets or uncertain charges are not automatically replayed.
+
 fcrawl is a command-line tool that gives AI coding agents (Claude Code and similar) real access to the web: Google search, any page as clean markdown, Reddit threads, X/Twitter, YouTube transcripts, Dcard and GitHub issues/docs.
 
 Why not the agent's built-in WebSearch/WebFetch? Those pass pages through a summariser first, so the agent gets a book report instead of the book. fcrawl hands over the real text, saves big pages to a file the agent reads, and never reports a blocked or empty page as a success.

@@ -131,7 +131,7 @@ def test_11_search_no_cache_sends_header(monkeypatch):
         def json(self):
             return {"organic": [], "credits": 1}
 
-    def post(url, headers=None, json=None, timeout=None):
+    def post(url, headers=None, json=None, timeout=None, allow_redirects=True):
         seen.update(headers or {})
         return R()
 
@@ -285,7 +285,7 @@ def test_goto_search_marks_tickets_and_sends_batches_header(monkeypatch):
                 {"title": "C", "link": GOTO + "c", "snippet": "s", "position": 3, "gwBatch": 2, "gwGoto": True},
             ]}
 
-    def post(url, headers=None, json=None, timeout=None):
+    def post(url, headers=None, json=None, timeout=None, allow_redirects=True):
         seen.update(headers or {})
         return R()
 
@@ -322,7 +322,7 @@ def test_goto_search_flags(monkeypatch, tmp_path):
     from fcrawl.cli import cli
 
     rc = tmp_path / ".fcrawlrc"
-    rc.write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    rc.write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
     from fcrawl.commands import search as s
     seen = {}
@@ -334,7 +334,7 @@ def test_goto_search_flags(monkeypatch, tmp_path):
             return {"credits": 1, "organic": [{"title": "A", "link": GOTO + "a", "snippet": "s", "position": 1,
                                                  "gwGoto": True, "displayedLink": "https://a.example › p"}]}
 
-    def post(url, headers=None, json=None, timeout=None):
+    def post(url, headers=None, json=None, timeout=None, allow_redirects=True):
         seen.update(headers or {})
         return R()
 
@@ -355,7 +355,7 @@ def test_goto_resolve_command(monkeypatch, tmp_path):
     from fcrawl.commands import resolve as rmod
 
     rc = tmp_path / ".fcrawlrc"
-    rc.write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    rc.write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
     calls = {}
 
@@ -378,7 +378,7 @@ def test_goto_scrape_caches_under_real_url(monkeypatch, tmp_path):
     from fcrawl.utils import cache as cache_mod
 
     rc = tmp_path / ".fcrawlrc"
-    rc.write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    rc.write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cache_mod, "CACHE_DIR", tmp_path / "cache")
     ticket = GOTO + "zzz"
@@ -434,7 +434,7 @@ def test_r1_resolve_exit_code_on_failure(monkeypatch, tmp_path):
     from fcrawl.cli import cli
     from fcrawl.commands import resolve as rmod
 
-    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(rmod, "resolve_via_gateway", lambda urls, wait=False: {
         GOTO + "a": {"resolved": None, "status": "failed"}, GOTO + "b": {"resolved": None, "status": "cooldown"}})
@@ -448,7 +448,7 @@ def test_r1_pretty_output_keeps_goto_marker(monkeypatch, tmp_path):
     from fcrawl.cli import cli
     from fcrawl.commands import search as s
 
-    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
 
     class R:
@@ -467,7 +467,7 @@ def test_r1_pretty_output_keeps_goto_marker(monkeypatch, tmp_path):
 def test_r1_resolve_chunks_of_six(monkeypatch, tmp_path):
     from fcrawl.utils import goto as g
 
-    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
     sizes = []
 
@@ -480,7 +480,7 @@ def test_r1_resolve_chunks_of_six(monkeypatch, tmp_path):
         def json(self):
             return {"urls": [{"url": u, "resolved": None, "status": "cooldown"} for u in self._urls]}
 
-    def post(url, json=None, headers=None, timeout=None):
+    def post(url, json=None, headers=None, timeout=None, allow_redirects=True):
         sizes.append((len(json["urls"]), timeout))
         return R(json["urls"])
 
@@ -513,7 +513,7 @@ def test_r2_resolve_transport_errors_are_handled(monkeypatch, tmp_path):
     from fcrawl.cli import cli
     from fcrawl.utils import goto as g
 
-    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
 
     def boom(*a, **k):
@@ -545,7 +545,7 @@ def test_r2_resolve_transport_errors_are_handled(monkeypatch, tmp_path):
 def test_r2_resolve_dedupes_before_chunking(monkeypatch, tmp_path):
     from fcrawl.utils import goto as g
 
-    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
     sizes = []
 
@@ -558,7 +558,7 @@ def test_r2_resolve_dedupes_before_chunking(monkeypatch, tmp_path):
         def json(self):
             return {"urls": [{"url": u, "resolved": None, "status": "cooldown"} for u in self._urls]}
 
-    def post(url, json=None, headers=None, timeout=None):
+    def post(url, json=None, headers=None, timeout=None, allow_redirects=True):
         sizes.append(len(json["urls"]))
         return R(json["urls"])
 
@@ -572,7 +572,7 @@ def test_r2_old_cache_rows_get_goto_marker(monkeypatch, tmp_path):
     from fcrawl.utils import cache as cache_mod
     from fcrawl.utils.cache import cache_key, write_cache
 
-    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cache_mod, "CACHE_DIR", tmp_path / "cache")
     key = cache_key("oldq", {"engine": "serper", "limit": 20, "gl": "us", "hl": "en", "location": None})
@@ -588,7 +588,7 @@ def test_r3_resolve_bad_response_body_is_handled(monkeypatch, tmp_path):
     from fcrawl.cli import cli
     from fcrawl.utils import goto as g
 
-    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
 
     class R:
@@ -626,7 +626,7 @@ def test_r4_malformed_resolve_rows_are_errors(monkeypatch, tmp_path, body):
     from fcrawl.cli import cli
     from fcrawl.utils import goto as g
 
-    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
 
     class R:
@@ -662,7 +662,7 @@ def test_r5_invalid_resolved_values_and_duplicate_rows_are_errors(monkeypatch, t
     from fcrawl.cli import cli
     from fcrawl.utils import goto as g
 
-    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
 
     class R:
@@ -684,7 +684,7 @@ def test_r5_missing_answers_checked_per_chunk(monkeypatch, tmp_path):
     chunk-2 response pass the missing-answer check."""
     from fcrawl.utils import goto as g
 
-    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
     tickets = [GOTO + f"t{i}" for i in range(7)]  # 6 + 1 -> two chunks
     calls = []
@@ -735,7 +735,7 @@ def test_r6_client_is_goto_matches_gateway_path_normalization(monkeypatch, tmp_p
     assert all(g.is_goto(t) for t in tickets)
     assert not g.is_goto("https://www.google.com/about//../goto?url=x")
 
-    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
     sent = []
 
@@ -762,9 +762,8 @@ def test_r6_client_is_goto_matches_gateway_path_normalization(monkeypatch, tmp_p
 
 
 def _gw_rc(tmp_path, monkeypatch):
-    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "http://127.0.0.1:3800", "gateway_token": "fgw_x_t"}))
+    (tmp_path / ".fcrawlrc").write_text(json.dumps({"api_url": "https://fcrawl.arthurlin.dev", "gateway_token": "fgw_x_t"}))
     monkeypatch.chdir(tmp_path)
-
 
 def test_sr2_is_short_id_and_ticket_ref():
     from fcrawl.utils import goto as g
@@ -1028,7 +1027,7 @@ def test_sr2_search_sends_tbs_news_engine_and_locale(monkeypatch, tmp_path):
         def json(self):
             return self.body
 
-    def post(url, headers=None, json=None, timeout=None):
+    def post(url, headers=None, json=None, timeout=None, allow_redirects=True):
         sent.append(json)
         # a round-2 gateway echoes the engine and the type it honoured
         return R({"credits": 2, "searchParameters": {"type": json.get("type", "search")},
@@ -1174,7 +1173,7 @@ def test_sr2r1_cached_listing_with_ids_expires(monkeypatch, tmp_path):
                 {"title": "A", "link": GOTO + "a", "snippet": "s", "position": 1, "gwGoto": True, "gotoId": f"g:7kq2m{calls['n'] + 1}"}],
                     "gw": {"gwEngine": "serper", "gwProvider": "serper", "gwGoto": True, "gwGotoExpiresAt": expires["at"]}}
 
-    monkeypatch.setattr(s.requests, "post", lambda url, headers=None, json=None, timeout=None: R(json["page"]))
+    monkeypatch.setattr(s.requests, "post", lambda url, headers=None, json=None, timeout=None, allow_redirects=True: R(json["page"]))
     out = CliRunner().invoke(cli, ["search", "q", "--urls-only", "--no-pretty"])
     assert out.exit_code == 0 and "g:7kq2m2" in out.output and calls["n"] == 1
     out = CliRunner().invoke(cli, ["search", "q", "--urls-only", "--no-pretty"])
@@ -1199,7 +1198,7 @@ def test_sr2r1_cached_listing_with_ids_expires(monkeypatch, tmp_path):
             calls["n"] += 1
             return {"credits": 2, "organic": [{"title": "A", "link": "https://a.example/", "snippet": "s", "position": 1}],
                     "gw": {"gwEngine": "serper", "gwProvider": "serper", "gwGoto": False}}
-    monkeypatch.setattr(s.requests, "post", lambda url, headers=None, json=None, timeout=None: R2(json["page"]))
+    monkeypatch.setattr(s.requests, "post", lambda url, headers=None, json=None, timeout=None, allow_redirects=True: R2(json["page"]))
     CliRunner().invoke(cli, ["search", "plain", "--no-pretty"])
     for path, data in cache_mod.iter_cache("search"):
         if data.get("results") and data["results"][0]["url"] == "https://a.example/":
@@ -1257,7 +1256,7 @@ def test_sr2r2_listing_expiry_rules(monkeypatch, tmp_path):
             return {"credits": 1, "organic": [{"title": "B", "link": GOTO + "b", "snippet": "s", "position": 1}],
                     "gw": {"gwProvider": "cache", "gwCached": True, "gwFetchedAt": old_fetch}}
 
-    monkeypatch.setattr(s.requests, "post", lambda url, headers=None, json=None, timeout=None: R(json["page"]))
+    monkeypatch.setattr(s.requests, "post", lambda url, headers=None, json=None, timeout=None, allow_redirects=True: R(json["page"]))
     out = CliRunner().invoke(cli, ["search", "mixed", "-l", "2", "--urls-only", "--no-pretty"])
     assert out.exit_code == 0 and "g:7kq2ma" in out.output and GOTO + "b" in out.output
     entry = next(d for _, d in cache_mod.iter_cache("search") if d and d["results"][0].get("gotoId") == "g:7kq2ma")
@@ -1304,7 +1303,7 @@ def test_sr2r2_firecrawl_answer_stops_pagination(monkeypatch, tmp_path):
                     "gw": {"gwEngine": "firecrawl", "gwProvider": "firecrawl", "gwType": "search", "gwGoto": False,
                            "gwSerperError": "503 pool_exhausted"}}
 
-    def post(url, headers=None, json=None, timeout=None):
+    def post(url, headers=None, json=None, timeout=None, allow_redirects=True):
         pages.append(json["page"])
         return R(json["page"])
 
@@ -1361,10 +1360,9 @@ def test_r1_urls_only_wins_over_pretty_and_gateway_timeout(monkeypatch, tmp_path
                     "gw": {"gwEngine": "serper", "gwProvider": "serper", "gwGoto": True,
                            "gwGotoExpiresAt": "2099-01-01T00:00:00+00:00"}}
 
-    def post(url, headers=None, json=None, timeout=None):
+    def post(url, headers=None, json=None, timeout=None, allow_redirects=True):
         seen["timeout"] = timeout
         return R()
-
     monkeypatch.setattr(s.requests, "post", post)
     out = CliRunner().invoke(cli, ["search", "q", "--urls-only", "--pretty", "--no-cache"])
     assert out.exit_code == 0, out.output

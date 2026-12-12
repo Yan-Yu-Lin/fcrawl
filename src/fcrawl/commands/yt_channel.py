@@ -6,7 +6,8 @@ import sys
 from typing import Optional
 
 import click
-import yt_dlp
+from . import yt_remote
+from ..utils.config import is_gateway
 from ..utils.output import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
@@ -24,30 +25,11 @@ class YouTubeChannelExplorer:
             console.print(f"[dim]{msg}[/dim]", highlight=False)
 
     def normalize_channel_url(self, channel: str) -> str:
-        """Convert various channel formats to a proper URL"""
-        channel = channel.strip()
-
-        # Already a full URL
-        if channel.startswith("http"):
-            # Ensure we have /videos suffix for proper listing
-            if (
-                "/videos" not in channel
-                and "/shorts" not in channel
-                and "/streams" not in channel
-            ):
-                channel = channel.rstrip("/") + "/videos"
-            return channel
-
-        # Handle @username format
-        if channel.startswith("@"):
-            return f"https://www.youtube.com/{channel}/videos"
-
-        # Handle channel ID (UC...)
-        if channel.startswith("UC") and len(channel) == 24:
-            return f"https://www.youtube.com/channel/{channel}/videos"
-
-        # Assume it's a handle without @
-        return f"https://www.youtube.com/@{channel}/videos"
+        """Rebuild the URL rather than passing user input through to yt-dlp."""
+        key = yt_remote.channel_key(channel)
+        if key.startswith("UC"):
+            key = "channel/" + key
+        return f"https://www.youtube.com/{key}/videos"
 
     def get_channel_videos(
         self,
@@ -59,6 +41,14 @@ class YouTubeChannelExplorer:
         with_dates: bool = False,
     ) -> dict:
         """Get videos from a channel with optional filtering and sorting"""
+
+        if is_gateway():
+            return yt_remote.listing(
+                op="channel", channel=yt_remote.channel_key(channel_url), limit=limit or 0,
+                sort=sort_by, search=search, content_type=content_type, with_dates=with_dates,
+            )
+
+        import yt_dlp
 
         # Adjust URL for content type
         base_url = re.sub(r"/(videos|shorts|streams)/?$", "", channel_url)
@@ -190,7 +180,7 @@ def _build_plain_output(result: dict, with_dates: bool) -> str:
     """Build plain text output for non-TTY and file output"""
     lines = [
         f"Channel: {result['channel']}",
-        f"Total {result['content_type']}: {result['total_count']}",
+        f"{'Scanned' if 'scan_limit' in result else 'Total'} {result['content_type']}: {result['total_count']}",
         f"Showing: {result['returned_count']} (sorted by {result['sort']})",
     ]
     if result.get("search"):
@@ -219,7 +209,7 @@ def _build_plain_output(result: dict, with_dates: bool) -> str:
     "--limit",
     type=int,
     default=20,
-    help="Number of videos to return (default: 20, use 0 for all)",
+    help="Videos to return (default 20; 0 for all in direct mode; gateway max 50 or 20 with dates)",
 )
 @click.option(
     "-s",
@@ -258,6 +248,7 @@ def yt_channel(
     """Explore a YouTube channel's videos
 
     CHANNEL can be @handle, full URL, or channel ID (UC...).
+    The gateway filters and sorts the first 100 items of the selected tab.
 
     Examples:
         fcrawl yt-channel "@HealthyGamerGG"
@@ -340,7 +331,8 @@ def yt_channel(
             # Rich table with clickable titles
             console.print(f"[bold]Channel:[/bold] {result['channel']}")
             console.print(
-                f"[bold]Total {result['content_type']}:[/bold] {result['total_count']}"
+                f"[bold]{'Scanned' if 'scan_limit' in result else 'Total'} {result['content_type']}:[/bold] "
+                f"{result['total_count']}"
             )
             console.print(
                 f"[bold]Showing:[/bold] {result['returned_count']} (sorted by {result['sort']})"

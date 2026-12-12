@@ -29,7 +29,7 @@ from .commands.reddit import reddit
 from .commands.cache_cmd import cache
 from .commands.dcard import dcard
 from .commands.setup import setup
-from .utils.config import load_config, mask_key
+from .utils.config import is_gateway, load_config, mask_key
 
 console = Console()
 
@@ -56,6 +56,8 @@ def cli(ctx):
         fcrawl papers "query"                       # Academic papers (Scholar + Research Index)
         fcrawl setup claude-code                    # Install skill + hook for Claude Code
     """
+    if ctx.invoked_subcommand == "transcribe" and is_gateway():
+        raise click.ClickException("Local ASR model downloads require direct mode.")
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
 

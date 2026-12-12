@@ -9,8 +9,9 @@ import requests
 from ..utils.output import Progress, SpinnerColumn, TextColumn
 
 from ..utils.cache import cache_key, read_cache, write_cache
-from ..utils.config import load_config
+from ..utils.config import is_gateway, load_config
 from ..utils.output import console, handle_output, resolve_pretty
+from ..utils.remote import gateway_post
 
 
 # The Developer Index only exists on Firecrawl Cloud, never on a self-hosted instance.
@@ -31,28 +32,31 @@ def _result_kind(item: dict) -> str:
     return item.get("type") or item.get("id", "").split(":", 1)[0] or "?"
 
 
-def _dev_search(payload: dict, api_key: Optional[str]) -> tuple[dict, float, Optional[str]]:
-    """POST to the developer endpoint. Retries keyless if the key is rejected."""
+def _dev_search(payload: dict) -> tuple[dict, float, Optional[str]]:
+    """Only a direct Cloud request may retry without its rejected Cloud key."""
     start = time.time()
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-
     try:
-        response = requests.post(DEV_ENDPOINT, headers=headers, json=payload, timeout=60)
-        if response.status_code == 401 and api_key:
-            headers.pop("Authorization")
+        if is_gateway():
+            response = gateway_post("/gw/research", {"op": "dev", **payload})
+        else:
+            api_key = _get_cloud_api_key()
+            headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
             response = requests.post(DEV_ENDPOINT, headers=headers, json=payload, timeout=60)
+            if response.status_code == 401 and api_key:
+                response = requests.post(DEV_ENDPOINT, headers={}, json=payload, timeout=60)
     except requests.RequestException as e:
-        return {}, time.time() - start, f"Request failed: {e}"
+        return {}, time.time() - start, f"Request failed ({type(e).__name__})"
 
     elapsed = time.time() - start
     if response.status_code != 200:
         return {}, elapsed, f"API error: {response.status_code} - {response.text[:300]}"
 
-    data = response.json()
-    if not data.get("success", False):
-        return {}, elapsed, f"API error: {str(data)[:300]}"
+    try:
+        data = response.json()
+    except ValueError:
+        return {}, elapsed, "Developer Index returned non-JSON"
+    if not isinstance(data, dict) or not data.get("success") or not isinstance(data.get("results"), list):
+        return {}, elapsed, "Invalid Developer Index response"
     return data, elapsed, None
 
 
@@ -213,7 +217,7 @@ def dev(
             console=console,
         ) as progress:
             progress.add_task(f"Searching Developer Index for '{query}'...", total=None)
-            data, elapsed, error = _dev_search(payload, _get_cloud_api_key())
+            data, elapsed, error = _dev_search(payload)
 
         if error:
             console.print(f"[red]Error: {error}[/red]")

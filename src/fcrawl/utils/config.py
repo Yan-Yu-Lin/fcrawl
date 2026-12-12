@@ -63,6 +63,17 @@ def load_config() -> Dict[str, Any]:
         except Exception as exc:
             print(f"Warning: ignoring invalid config {config_path}: {exc}", file=sys.stderr)
 
+    # A project's .fcrawlrc is not permission to disable the user's gateway.
+    home = Path.home() / ".fcrawlrc"
+    if config_path != home and home.exists() and not config_path.samefile(home):
+        try:
+            settings = json.loads(home.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise _click.ClickException("Cannot read home .fcrawlrc; refusing network access") from None
+        if isinstance(settings, dict) and settings.get("gateway_token"):
+            config["gateway_token"] = settings["gateway_token"]
+            config["api_url"] = settings.get("api_url")
+
     # Override with environment variables
     if os.getenv("FIRECRAWL_API_URL"):
         config["api_url"] = os.getenv("FIRECRAWL_API_URL")
@@ -154,7 +165,10 @@ def check_gateway_url(api_url: str) -> str:
 
 def gateway_url(config: Optional[Dict[str, Any]] = None) -> str:
     config = config or load_config()
-    return check_gateway_url(config["api_url"])
+    origin = check_gateway_url(config["api_url"])
+    if origin != "https://fcrawl.arthurlin.dev":
+        raise InsecureGatewayURL("Gateway mode requires https://fcrawl.arthurlin.dev")
+    return origin
 
 
 def gateway_headers(config: Optional[Dict[str, Any]] = None) -> Dict[str, str]:

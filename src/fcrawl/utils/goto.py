@@ -16,6 +16,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 import idna
 import requests
+from .remote import post_checked
 
 from .config import gateway_headers, gateway_url, is_gateway, load_config
 
@@ -127,7 +128,7 @@ def resolve_via_gateway(urls: list[str], wait: bool = False) -> dict[str, dict]:
     for i in range(0, len(unique), RESOLVE_CHUNK):
         chunk = unique[i:i + RESOLVE_CHUNK]
         try:
-            resp = requests.post(
+            resp = post_checked(
                 f"{gateway_url(config)}/gw/resolve",
                 json={"urls": chunk, "wait": wait},
                 headers=gateway_headers(config),

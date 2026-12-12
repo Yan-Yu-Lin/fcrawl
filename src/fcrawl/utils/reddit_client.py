@@ -24,101 +24,111 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from .config import load_config
+from .config import is_gateway, load_config
+from .remote import gateway_post
 
 USER_AGENT = "python:fcrawl:v0.1.0 (read-only Reddit research; contact: fcrawl)"
 ARCTIC_BASE_URL = "https://arctic-shift.photon-reddit.com"
 SERPER_ENDPOINT = "https://google.serper.dev/search"
 REDDIT_POST_URL_RE = re.compile(
-    r"(?:https?://)?(?:www\.|old\.)?reddit\.com/r/([^/]+)/comments/([a-z0-9]+)",
-    re.IGNORECASE,
+    r"^(?:(?:https?://)?(?:www\.|old\.)?reddit\.com)?/"
+    r"(?:r/([a-z0-9_]{1,21})/|(?:u|user)/[a-z0-9_-]{1,32}/)?comments/([a-z0-9]{1,10})(?=[/?#]|$)",
+    re.IGNORECASE | re.ASCII,
 )
 REDDIT_SHORT_URL_RE = re.compile(
-    r"(?:https?://)?redd\.it/([a-z0-9]+)",
-    re.IGNORECASE,
+    r"^(?:https?://)?redd\.it/([a-z0-9]{1,10})(?=[/?#]|$)",
+    re.IGNORECASE | re.ASCII,
 )
+SHARE_RE = re.compile(
+    r"(?:(?:https?://)?(?:www\.|old\.)?reddit\.com)?"
+    r"(/(?:r/[a-z0-9_]{1,21}|(?:u|user)/[a-z0-9_-]{1,32})/s/[a-z0-9_-]{1,64})",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def _gateway(route: str, body: dict) -> dict:
+    try:
+        response = gateway_post(route, body)
+    except requests.RequestException:
+        raise RuntimeError("Reddit gateway request failed") from None
+    try:
+        data = response.json()
+    except (ValueError, RecursionError):
+        raise RuntimeError(f"Invalid gateway response (HTTP {response.status_code})") from None
+    if response.status_code != 200 or not isinstance(data, dict) or data.get("error"):
+        code = data.get("code") if isinstance(data, dict) else None
+        detail = f": {code}" if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,48}", code) else ""
+        raise RuntimeError(f"Reddit gateway HTTP {response.status_code}{detail}")
+    return data
 
 
 class RedditClient:
-    """Simple synchronous HTTP client for Reddit data."""
+    """One transport per invocation; gateway failures never select the direct session."""
 
     def __init__(self):
+        self.config = load_config()
+        self.gateway = is_gateway(self.config)
+        if self.gateway:
+            return
         self.session = requests.Session()
-        self.session.headers.update(
-            {
-                "User-Agent": USER_AGENT,
-                "Accept": "application/json,text/html;q=0.8,*/*;q=0.5",
-            }
-        )
-        # Retry on 429 and 5xx with exponential backoff
+        self.session.headers.update({
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json,text/html;q=0.8,*/*;q=0.5",
+        })
         retry = Retry(
-            total=3,
-            backoff_factor=1,
-            status_forcelist=[429, 500, 502, 503, 504],
-            allowed_methods={"GET", "POST"},
+            total=3, backoff_factor=1, status_forcelist=[500, 502, 503, 504],
+            allowed_methods={"GET"}, respect_retry_after_header=False,
         )
         self.session.mount("https://", HTTPAdapter(max_retries=retry))
 
     def get(self, path: str, params: dict | None = None) -> dict | list:
-        """GET reddit.com/{path}.json with params.
+        """Read public JSON, using the same transport for every fallback."""
+        path = path.removesuffix(".json").rstrip("/")
+        params = dict(params or {})
+        if self.gateway:
+            if path.startswith("comments/"):
+                params.setdefault("limit", 500)  # --limit 0 means all, within the gateway budget
+            reply = _gateway("/gw/reddit", {"op": "json", "path": path, "params": params})
+            if reply == {"blocked": True}:
+                return self._fallback_get(path, params)
+            result = reply.get("result")
+            if not isinstance(result, list if path.startswith("comments/") else dict):
+                raise RuntimeError("Invalid Reddit gateway response")
+            return result
 
-        Falls back to public archive/search providers if Reddit blocks the
-        unauthenticated .json request.
-
-        Args:
-            path: Reddit URL path (e.g., 'search', 'r/python/hot')
-            params: Query parameters
-
-        Returns:
-            Parsed JSON response, normally in Reddit listing shape.
-        """
-        request_params = dict(params or {})
-        request_params["raw_json"] = 1  # Avoid HTML entity escaping
-        url = f"https://www.reddit.com/{path}"
-        if not url.endswith(".json"):
-            url += ".json"
-
-        try:
-            resp = self.session.get(url, params=request_params, timeout=15)
-            resp.raise_for_status()
-            return resp.json()
-        except requests.HTTPError as exc:
-            status = exc.response.status_code if exc.response is not None else None
-            if status not in {403, 429}:
-                raise
-            return self._fallback_get(path, params or {})
+        resp = self.session.get(
+            f"https://www.reddit.com/{path}.json", params={**params, "raw_json": 1},
+            timeout=15, allow_redirects=False,
+        )
+        if resp.status_code in (403, 429):
+            return self._fallback_get(path, params)
+        resp.raise_for_status()
+        return resp.json()
 
     def resolve_share_url(self, url: str) -> str:
-        """Resolve a Reddit share URL by following redirects.
-
-        If Reddit blocks the redirect lookup, fall back to Arctic Shift's short
-        link endpoint for /r/.../s/... and /u/.../s/... links.
-        """
-        try:
-            resp = self.session.get(url, allow_redirects=True, timeout=15)
-            resp.raise_for_status()
-            return resp.url
-        except requests.HTTPError as exc:
-            status = exc.response.status_code if exc.response is not None else None
-            if status not in {403, 429}:
-                raise
-
-        parsed = urlparse(url if url.startswith("http") else f"https://reddit.com{url}")
-        path = parsed.path.rstrip("/")
-        data = self._arctic_get("/api/short_links", {"paths": path})
-        items = data.get("data") or []
-        if items:
-            value = items[0]
-            if isinstance(value, dict):
-                return (
-                    value.get("url")
-                    or value.get("path")
-                    or value.get("full_link")
-                    or url
-                )
-            if isinstance(value, str):
-                return value
-        return url
+        """Accept only a share path, never follow an arbitrary redirect or archive URL."""
+        match = SHARE_RE.fullmatch(url.split("?", 1)[0].split("#", 1)[0].rstrip("/"))
+        if not match:
+            raise ValueError("Invalid Reddit share link")
+        path = match[1]
+        if self.gateway:
+            target = _gateway("/gw/reddit", {"op": "share", "path": path}).get("result")
+        else:
+            resp = self.session.get(
+                "https://www.reddit.com" + path, allow_redirects=False, timeout=15,
+            )
+            if resp.status_code in (200, 403, 429):
+                items = self._arctic_get("/api/short_links", {"paths": path}).get("data") or []
+                target = items[0] if items else None
+                if isinstance(target, dict):
+                    target = target.get("url") or target.get("path") or target.get("full_link")
+            else:
+                resp.raise_for_status()
+                target = resp.headers.get("Location")
+        post_id = self._extract_post_id(target) if isinstance(target, str) else None
+        if not post_id:
+            raise ValueError("Invalid Reddit share destination")
+        return f"https://www.reddit.com/comments/{post_id}"
 
     # ------------------------------------------------------------------
     # Fallback routing
@@ -171,8 +181,14 @@ class RedditClient:
     # ------------------------------------------------------------------
 
     def _arctic_get(self, endpoint: str, params: dict[str, Any]) -> dict:
+        if self.gateway:
+            reply = _gateway("/gw/reddit", {"op": "archive", "path": endpoint, "params": params})
+            data = reply.get("result")
+            if not isinstance(data, dict) or not isinstance(data.get("data"), list):
+                raise RuntimeError("Invalid Reddit archive response")
+            return data
         response = self.session.get(
-            f"{ARCTIC_BASE_URL}{endpoint}", params=params, timeout=30
+            f"{ARCTIC_BASE_URL}{endpoint}", params=params, timeout=30, allow_redirects=False,
         )
         response.raise_for_status()
         data = response.json()
@@ -180,30 +196,25 @@ class RedditClient:
             raise RuntimeError(f"Arctic Shift error: {data['error']}")
         return data
 
-    def _get_serper_api_key(self) -> str:
-        if os.environ.get("SERPER_API_KEY"):
-            return os.environ["SERPER_API_KEY"]
-        config = load_config()
-        return config.get("serper_api_key", "") or ""
-
     def _serper_search(self, query: str, limit: int) -> list[dict[str, Any]]:
-        from ..commands.search import serper_target
-
-        endpoint, api_key = serper_target()
-        if not api_key:
-            raise RuntimeError(
-                "Reddit blocked public .json search and SERPER_API_KEY is not set "
-                "for global Reddit search fallback"
+        payload = {"q": query, "gl": "us", "hl": "en", "num": min(limit, 100)}
+        if self.gateway:
+            # The existing search route owns token quota, charging, cache and batching.
+            data = _gateway("/gw/search", payload)
+        else:
+            key = os.environ.get("SERPER_API_KEY") or self.config.get("serper_api_key")
+            if not key:
+                raise RuntimeError("Reddit search fallback requires SERPER_API_KEY")
+            response = self.session.post(
+                SERPER_ENDPOINT, headers={"X-API-KEY": key}, json=payload,
+                timeout=30, allow_redirects=False,
             )
-
-        response = self.session.post(
-            endpoint,
-            headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
-            json={"q": query, "gl": "us", "hl": "en", "num": min(limit, 100)},
-            timeout=30,
-        )
-        response.raise_for_status()
-        return response.json().get("organic", [])
+            response.raise_for_status()
+            data = response.json()
+        results = data.get("organic", [])
+        if not isinstance(results, list):
+            raise RuntimeError("Invalid Reddit search response")
+        return results[:100]
 
     # ------------------------------------------------------------------
     # Fallback implementations
@@ -243,8 +254,6 @@ class RedditClient:
             except Exception:
                 if not children:
                     raise
-        elif not children:
-            children = self._search_serper_reddit(query=query, limit=limit)
 
         return {"kind": "Listing", "data": {"children": children, "after": None}}
 
@@ -376,7 +385,7 @@ class RedditClient:
             else {"kind": "t3", "data": {"id": post_id}}
         )
 
-        comment_limit = int(params.get("limit") or 0)
+        comment_limit = int(params.get("limit", 9999))
         depth = max(int(params.get("depth") or 3), 1)
         comments: list[dict[str, Any]] = []
         if comment_limit != 0:

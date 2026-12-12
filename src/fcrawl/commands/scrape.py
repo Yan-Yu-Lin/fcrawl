@@ -150,7 +150,9 @@ def scrape_with_gateway(
         headers["X-No-Cache"] = "1"
     # the gateway may spend up to timeout+10 s on Firecrawl and then relay to
     # Jina under the same deadline; give it that plus network slack
-    response = http.post("/v2/scrape", payload, headers=headers, timeout=timeout + 20)
+    from ..utils.remote import post_checked
+    from ..utils.config import gateway_url
+    response = post_checked(gateway_url() + "/v2/scrape", json=payload, headers=headers, timeout=timeout + 20)
     if not response.ok:
         handle_response_error(response, "scrape")
     body = response.json()

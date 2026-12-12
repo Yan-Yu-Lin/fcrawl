@@ -6,7 +6,7 @@ Two engines with different strengths:
   Every field, IEEE/ACM included; year, citation count, PDF link. 1 Serper credit per
   10 results.
 - index: Firecrawl's Research Index (~43M abstracts: PubMed, bioRxiv, medRxiv, arXiv).
-  Keyless and free, called directly like `fcrawl dev`. Full abstracts, full-text
+  Keyless and free, via /gw/research in gateway mode. Full abstracts, full-text
   passages for a question (`papers read`), citers/references (`papers related`).
 
 `papers pdf` looks for a legal free copy: arXiv, OpenAlex, Semantic Scholar, then a
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import re
+import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -31,6 +32,7 @@ from ..utils.cache import cache_key, read_cache, write_cache
 from ..utils.config import is_gateway
 from ..utils.output import Progress, SpinnerColumn, TextColumn, handle_output
 from ..utils.output import err_console as console  # notes and credits: stderr, so stdout stays parseable
+from ..utils.remote import gateway_post, retry_delay
 from .dev import _get_cloud_api_key
 from .search import SEARCH_GATEWAY_TIMEOUT, _parse_locale, serper_target
 
@@ -265,18 +267,23 @@ def _cached(key: str, no_cache: bool) -> Optional[dict]:
     return None if no_cache else read_cache(CACHE_BUCKET, key)
 
 
-def index_get(path: str, params: dict) -> dict:
-    """GET on the Research Index. Keyless; a configured Firecrawl Cloud key (fc-…) only
-    raises the rate limit. The gateway token never goes here."""
-    headers: dict[str, str] = {}
-    key = _get_cloud_api_key()
-    if key:
-        headers["Authorization"] = f"Bearer {key}"
-    url = RESEARCH_ENDPOINT + path
+def index_get(op: str, params: dict, pid: Optional[str] = None) -> dict:
+    """Send a logical operation, never a path or a Cloud key, to the gateway."""
     try:
-        resp = requests.get(url, params=params, headers=headers, timeout=INDEX_TIMEOUT)
-        if resp.status_code == 401 and key:
-            resp = requests.get(url, params=params, headers={}, timeout=INDEX_TIMEOUT)
+        if is_gateway():
+            body = {"op": op, **params}
+            if pid is not None:
+                body["id"] = pid
+            resp = gateway_post("/gw/research", body)
+        else:
+            key = _get_cloud_api_key()
+            headers = {"Authorization": f"Bearer {key}"} if key else {}
+            url = RESEARCH_ENDPOINT + ("/" + id_path(pid) if pid else "")
+            if op == "related":
+                url += "/similar"
+            resp = requests.get(url, params=params, headers=headers, timeout=INDEX_TIMEOUT)
+            if resp.status_code == 401 and key:
+                resp = requests.get(url, params=params, headers={}, timeout=INDEX_TIMEOUT)
     except requests.RequestException as exc:
         raise PapersError(f"Research Index unreachable ({type(exc).__name__})") from None
     if resp.status_code == 404:
@@ -348,8 +355,18 @@ def _scholar_page(endpoint: str, headers: dict, gateway: bool, query: str, page:
     if hl:
         payload["hl"] = hl
     try:
-        resp = requests.post(endpoint, headers=headers, json=payload,
-                             timeout=SEARCH_GATEWAY_TIMEOUT if gateway else 30)
+        if gateway:
+            # Keep /gw/search's X-API-KEY and cache semantics. Never follow a
+            # redirect carrying the family token or replay a billed request.
+            for attempt in range(3):
+                resp = requests.post(endpoint, headers=headers, json=payload,
+                                     timeout=SEARCH_GATEWAY_TIMEOUT, allow_redirects=False)
+                delay = retry_delay(resp, attempt)
+                if delay is None:
+                    break
+                time.sleep(delay)
+        else:
+            resp = requests.post(endpoint, headers=headers, json=payload, timeout=30)
     except requests.RequestException as exc:
         raise PapersError(f"Scholar request failed ({type(exc).__name__})") from None
     if resp.status_code != 200:
@@ -671,7 +688,7 @@ def search_cmd(query: str, engine: str, limit: int, since: Optional[str], until:
         if hit is not None:
             from_cache["index"] = True
             return hit["items"]
-        data = index_get("", params)
+        data = index_get("search", params)
         items = [r for r in data.get("results") or [] if isinstance(r, dict)]
         write_cache(CACHE_BUCKET, key, {"items": items})
         return items
@@ -731,7 +748,7 @@ def _paper_meta(paper_id: str, no_cache: bool) -> dict:
     hit = _cached(key, no_cache)
     if hit is not None:
         return hit
-    data = index_get("/" + id_path(paper_id), {})
+    data = index_get("show", {}, paper_id)
     paper = data.get("paper") if isinstance(data.get("paper"), dict) else None
     if not paper:
         raise PapersError("Research Index returned no paper")
@@ -825,7 +842,7 @@ def read_cmd(paper_id: str, question: str, passages: int, json_output: bool, no_
     data = _cached(key, no_cache)
     if data is None:
         try:
-            data = index_get("/" + id_path(pid), {"query": question, "k": passages})
+            data = index_get("read", {"query": question, "k": passages}, pid)
         except PapersError as exc:
             console.print(f"[red]{escape(pid)}: {escape(str(exc))}[/red]", highlight=False)
             raise click.Abort()
@@ -870,7 +887,7 @@ def related_cmd(paper_id: str, mode: str, intent: Optional[str], limit: int, abs
         key = cache_key(pid, {"engine": "index", "op": "related", **params})
         data = _cached(key, no_cache)
         if data is None:
-            data = index_get("/" + id_path(pid) + "/similar", params)
+            data = index_get("related", params, pid)
             write_cache(CACHE_BUCKET, key, data)
     except PapersError as exc:
         console.print(f"[red]{escape(pid)}: {escape(str(exc))}[/red]", highlight=False)
@@ -959,7 +976,12 @@ def openalex_work(pid: str, no_cache: bool) -> dict:
     if hit is not None:
         return hit
     try:
-        resp = requests.get(f"{OPENALEX_ENDPOINT}/{kind}:{quote(value, safe='/')}", timeout=LOOKUP_TIMEOUT)
+        if is_gateway():
+            resp = gateway_post("/gw/research", {"op": "openalex", "id": pid})
+            if resp.status_code in (401, 403):
+                raise click.ClickException("Gateway refused authorization; check your fcrawl token.")
+        else:
+            resp = requests.get(f"{OPENALEX_ENDPOINT}/{kind}:{quote(value, safe='/')}", timeout=LOOKUP_TIMEOUT)
     except requests.RequestException as exc:
         raise PapersError(f"OpenAlex unreachable ({type(exc).__name__})") from None
     if resp.status_code == 404:
@@ -1025,8 +1047,13 @@ def s2_open_pdf(pid: str) -> tuple[Optional[str], str]:
     if not s2_id:
         return None, "no id Semantic Scholar takes"
     try:
-        resp = requests.get(f"{S2_ENDPOINT}/{s2_id}{quote(value, safe='/')}",
-                            params={"fields": "openAccessPdf"}, timeout=LOOKUP_TIMEOUT)
+        if is_gateway():
+            resp = gateway_post("/gw/research", {"op": "s2", "id": pid})
+            if resp.status_code in (401, 403):
+                raise click.ClickException("Gateway refused authorization; check your fcrawl token.")
+        else:
+            resp = requests.get(f"{S2_ENDPOINT}/{s2_id}{quote(value, safe='/')}",
+                                params={"fields": "openAccessPdf"}, timeout=LOOKUP_TIMEOUT)
     except requests.RequestException as exc:
         return None, f"unreachable ({type(exc).__name__})"
     if resp.status_code == 429:
@@ -1055,12 +1082,58 @@ def _add(cands: list[dict], url: str, kind: str, via: str, **extra: Any) -> None
 KIND_ORDER = {"publisher-oa": 0, "repository": 1, "author-site": 2, "social-upload": 3}
 
 
+def _download_pdf(candidates: list[dict], output: str) -> None:
+    """Save an explicit OA PDF, never a landing page or an unverified social upload."""
+    attempts = 0
+    for candidate in candidates:
+        url = candidate["url"].partition("#")[0]
+        if not (candidate.get("pdf") or candidate["via"] == "arXiv"):
+            continue
+        if candidate["kind"] == "social-upload" or host_kind(url) == "social-upload":
+            continue
+        try:
+            parts = urlsplit(url)
+            if (parts.scheme != "https" or not parts.hostname or parts.port not in (None, 443)
+                    or parts.username is not None or "\\" in url or not url.isprintable()):
+                continue
+        except ValueError:
+            continue
+        # Never let a long third-party locations list generate unbounded requests.
+        if attempts == 4:
+            break
+        attempts += 1
+        try:
+            response = gateway_post("/gw/pdf", {"url": url})
+        except requests.RequestException as exc:
+            raise click.ClickException(f"PDF download failed ({type(exc).__name__})") from None
+        # Only the gateway knows the current host allowlist. A rejected URL
+        # can be followed by another ranked open candidate, never a direct GET.
+        if response.status_code == 400:
+            continue
+        if response.status_code != 200:
+            raise click.ClickException(f"PDF download failed (gateway HTTP {response.status_code})")
+        mime = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+        content = response.content
+        if (mime != "application/pdf" or not content.startswith(b"%PDF-") or len(content) > 16 * 1024 * 1024
+                or not content[-1024:].rstrip().endswith(b"%%EOF")):
+            raise click.ClickException("Invalid or oversized PDF returned by gateway")
+        try:
+            with click.open_file(output, "wb", atomic=True) as dest:
+                dest.write(content)
+        except OSError as exc:
+            raise click.ClickException(f"Cannot save PDF: {exc}") from None
+        console.print(f"Saved PDF: {escape(output)}", highlight=False)
+        return
+    raise click.ClickException("No supported public HTTPS PDF to download")
+
+
 @papers.command("pdf")
 @click.argument("paper_id", metavar="ID")
 @click.option("--no-scholar", is_flag=True, help="Do not spend a Serper credit on a Scholar lookup")
+@click.option("-o", "--output", type=click.Path(dir_okay=False), help="Save the best public PDF to PATH (gateway only)")
 @click.option("--json", "json_output", is_flag=True, help="Output as JSON")
 @click.option("--no-cache", is_flag=True, help="Bypass the local cache")
-def pdf_cmd(paper_id: str, no_scholar: bool, json_output: bool, no_cache: bool):
+def pdf_cmd(paper_id: str, no_scholar: bool, output: Optional[str], json_output: bool, no_cache: bool):
     """Find a legal free copy of a paper (arXiv, OpenAlex, Semantic Scholar, trusted Scholar links).
 
     \b
@@ -1068,7 +1141,14 @@ def pdf_cmd(paper_id: str, no_scholar: bool, json_output: bool, no_cache: bool):
     authors' university pages. ResearchGate/Academia uploads are listed but flagged;
     links from unknown hosts are not shown. Then read it with:
         fcrawl scrape <url> --save-temp
+
+    To download instead, use e.g. fcrawl papers pdf arxiv:1706.03762 -o paper.pdf.
+    Only public PDFs on supported HTTPS hosts, up to 16 MiB. No institutional login.
     """
+    if output is not None and (not output or output == "-"):
+        raise click.BadParameter("provide a file path", param_hint="--output")
+    if output and not is_gateway():
+        raise click.UsageError("PDF downloads require a gateway; omit -o to list free copies")
     pid = normalize_id(paper_id)
     kind = pid.partition(":")[0]
     cands: list[dict] = []
@@ -1079,6 +1159,8 @@ def pdf_cmd(paper_id: str, no_scholar: bool, json_output: bool, no_cache: bool):
 
     if kind == "arxiv":
         ax = pid.partition(":")[2]
+        if output and not (_ARXIV_NEW.fullmatch(ax) or _ARXIV_OLD.fullmatch(ax)):
+            raise click.BadParameter("invalid arXiv id", param_hint="ID")
         _add(cands, f"https://arxiv.org/pdf/{ax}", "repository", "arXiv", version="preprint")
     if kind in ("doi", "pmid", "pmcid"):
         try:
@@ -1094,7 +1176,8 @@ def pdf_cmd(paper_id: str, no_scholar: bool, json_output: bool, no_cache: bool):
             notes.append(f"OpenAlex: {exc}")
     if kind == "pmcid":
         _add(cands, f"https://pmc.ncbi.nlm.nih.gov/articles/{pid.partition(':')[2]}/", "repository", "PMC")
-    if not cands:
+    # A landing page suffices for the listing, not for a requested download.
+    if not cands or (output and kind != "arxiv" and not any(c.get("pdf") for c in cands)):
         url, note = s2_open_pdf(pid)
         notes.append(f"Semantic Scholar: {note}")
         if url:
@@ -1133,6 +1216,10 @@ def pdf_cmd(paper_id: str, no_scholar: bool, json_output: bool, no_cache: bool):
     doi = work.get("ids", {}).get("doi") or (pid.partition(":")[2] if kind == "doi" else None)
     if scholar_credits:
         console.print(f"[dim]credits: {scholar_credits} Serper (Scholar lookup)[/dim]", highlight=False)
+    if output:
+        _download_pdf(cands, output)
+        if not json_output:
+            return
     if json_output:
         emit_json({"id": pid, "title": title, "found": bool(cands), "candidates": cands, "notes": notes,
                    "doiUrl": f"https://doi.org/{doi}" if doi else None, "scholarCredits": scholar_credits}, None)

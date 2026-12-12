@@ -15,11 +15,11 @@ import os
 from typing import Any, Optional, cast
 
 import click
-import yt_dlp
 from ..utils.output import Progress, SpinnerColumn, TextColumn
 
 from ..utils.output import handle_output, console
-from ..utils.config import load_config
+from ..utils.config import is_gateway, load_config
+from . import yt_remote
 
 
 class YouTubeTranscriptDownloader:
@@ -95,6 +95,8 @@ class YouTubeTranscriptDownloader:
         return opts
 
     def _extract_info(self, video_url: str, use_cookies: bool) -> dict[str, Any]:
+        import yt_dlp
+
         info_opts = {
             "skip_download": True,
             "ignore_no_formats_error": True,
@@ -123,6 +125,8 @@ class YouTubeTranscriptDownloader:
     def _download_subtitles(
         self, video_url: str, selected_lang: str, use_cookies: bool
     ) -> str:
+        import yt_dlp
+
         with tempfile.TemporaryDirectory() as tmpdir:
             sub_opts = {
                 "skip_download": True,
@@ -166,6 +170,8 @@ class YouTubeTranscriptDownloader:
     def get_available_languages(self, video_url: str) -> dict:
         """Fetch video metadata and list available subtitle languages."""
 
+        import yt_dlp
+
         def build_result(info: dict[str, Any]) -> dict:
             auto_captions = info.get("automatic_captions", {})
             subtitles = info.get("subtitles", {})
@@ -207,23 +213,12 @@ class YouTubeTranscriptDownloader:
         except Exception as e:
             return {"error": f"Error: {str(e)}"}
 
-    def extract_video_id(self, url: str) -> Optional[str]:
-        """Extract video ID from various YouTube URL formats"""
-        patterns = [
-            r"(?:v=|\/)([0-9A-Za-z_-]{11}).*",
-            r"(?:embed\/)([0-9A-Za-z_-]{11})",
-            r"(?:youtu\.be\/)([0-9A-Za-z_-]{11})",
-        ]
-        for pattern in patterns:
-            match = re.search(pattern, url)
-            if match:
-                return match.group(1)
-        return None
-
     def get_transcript(
         self, video_url: str, preferred_lang: Optional[str] = None
     ) -> dict:
         """Get transcript and metadata from a YouTube video using yt-dlp."""
+
+        import yt_dlp
 
         # Force local transcription - skip subtitle fetch entirely
         if self.force_transcribe:
@@ -426,6 +421,7 @@ class YouTubeTranscriptDownloader:
 
         Used when no subtitles are available for the video.
         """
+        import yt_dlp
         from ..utils.transcriber import SenseVoiceTranscriber
 
         title = info.get("title", "Unknown")
@@ -534,6 +530,11 @@ class YouTubeTranscriptDownloader:
 @click.argument("url")
 @click.option("-l", "--lang", help="Preferred language code (e.g., en, zh-Hant)")
 @click.option("--list-langs", is_flag=True, help="List available languages")
+@click.option(
+    "--scrape-fallback",
+    is_flag=True,
+    help="On gateway denial only, try one Firecrawl scrape (uses credits; default language only).",
+)
 @click.option("--json", "json_output", is_flag=True, help="Output as JSON")
 @click.option("-o", "--output", help="Save output to file")
 @click.option("--copy", is_flag=True, help="Copy to clipboard")
@@ -572,6 +573,7 @@ def yt_transcript(
     url: str,
     lang: Optional[str],
     list_langs: bool,
+    scrape_fallback: bool,
     json_output: bool,
     output: Optional[str],
     copy: bool,
@@ -585,8 +587,8 @@ def yt_transcript(
 ):
     """Download transcript from a YouTube video.
 
-    Auto-transcribes with local SenseVoice if no subtitles are available.
-    Outputs Traditional Chinese by default.
+    Gateway mode fetches public subtitles only. Direct mode can use cookies
+    and auto-transcribes with local SenseVoice if no subtitles are available.
 
     Examples:
 
@@ -605,8 +607,14 @@ def yt_transcript(
         fcrawl yt-transcript URL --simplified     # Output Simplified Chinese
     """
     cfg = load_config()
-    cookies_file = cookies or cfg.get("yt_cookies_file")
-    cookies_browser = cookies_from_browser or cfg.get("yt_cookies_from_browser")
+    remote = is_gateway(cfg)
+    vid = yt_remote.video_id(url)
+    if remote and (force_transcribe or cookies or cookies_from_browser or simplified):
+        raise click.UsageError("Cookies and local ASR options require direct mode; gateway is subtitles only")
+    if scrape_fallback and (not remote or lang or list_langs):
+        raise click.UsageError("--scrape-fallback requires gateway mode without --lang or --list-langs")
+    cookies_file = None if remote else cookies or cfg.get("yt_cookies_file")
+    cookies_browser = None if remote else cookies_from_browser or cfg.get("yt_cookies_from_browser")
 
     if cookies_file and not os.path.exists(cookies_file):
         # If the user provided cookies explicitly, fail fast.
@@ -625,51 +633,29 @@ def yt_transcript(
     if cookies_browser is not None and not str(cookies_browser).strip():
         cookies_browser = None
 
-    downloader = YouTubeTranscriptDownloader(
-        quiet=quiet or json_output,
-        cookies_file=cookies_file,
-        cookies_from_browser=cookies_browser,
-        cookies_on_fail=cookies_on_fail,
-        # If the user explicitly provides cookies on the CLI, use them immediately.
-        prefer_cookies=bool(cookies or cookies_from_browser),
-        no_transcribe=no_transcribe,
-        force_transcribe=force_transcribe,
-        simplified=simplified,
-    )
+    def fetch():
+        if remote:
+            return yt_remote.transcript(vid, lang, list_langs, scrape_fallback)
+        downloader = YouTubeTranscriptDownloader(
+            quiet=quiet or json_output, cookies_file=cookies_file,
+            cookies_from_browser=cookies_browser, cookies_on_fail=cookies_on_fail,
+            prefer_cookies=bool(cookies or cookies_from_browser), no_transcribe=no_transcribe,
+            force_transcribe=force_transcribe, simplified=simplified,
+        )
+        watch = f"https://www.youtube.com/watch?v={vid}"
+        if list_langs:
+            return downloader.get_available_languages(watch)
+        return downloader.get_transcript(watch, preferred_lang=lang)
 
-    # Validate URL
-    video_id = downloader.extract_video_id(url)
-    if not video_id:
-        console.print("[red]Error: Invalid YouTube URL[/red]")
-        raise click.Abort()
-
-    # Show progress (unless quiet or json output)
     is_tty = sys.stdout.isatty()
-    show_progress = is_tty and not quiet and not json_output
-
-    if list_langs:
-        # Only fetch metadata; do not download subtitles.
-        if show_progress:
-            with Progress(
-                SpinnerColumn(),
-                TextColumn("[progress.description]{task.description}"),
-                console=console,
-            ) as progress:
-                progress.add_task("Fetching available languages...", total=None)
-                result = downloader.get_available_languages(url)
-        else:
-            result = downloader.get_available_languages(url)
+    if is_tty and not quiet and not json_output:
+        with Progress(
+            SpinnerColumn(), TextColumn("[progress.description]{task.description}"), console=console,
+        ) as progress:
+            progress.add_task("Fetching available languages..." if list_langs else "Fetching transcript...", total=None)
+            result = fetch()
     else:
-        if show_progress:
-            with Progress(
-                SpinnerColumn(),
-                TextColumn("[progress.description]{task.description}"),
-                console=console,
-            ) as progress:
-                progress.add_task("Fetching transcript...", total=None)
-                result = downloader.get_transcript(url, preferred_lang=lang)
-        else:
-            result = downloader.get_transcript(url, preferred_lang=lang)
+        result = fetch()
 
     # Handle errors
     if "error" in result:
@@ -682,7 +668,9 @@ def yt_transcript(
                     f"[yellow]Available: {', '.join(result['available_languages'])}[/yellow]"
                 )
             err_msg = str(result.get("error", ""))
-            if ("HTTP Error 429" in err_msg or "Too Many Requests" in err_msg) and not (
+            if remote and result.get("code") == "youtube_denied" and not lang and not list_langs:
+                console.print("Tip: --scrape-fallback can try Firecrawl (uses credits).")
+            if not remote and ("HTTP Error 429" in err_msg or "Too Many Requests" in err_msg) and not (
                 cookies_file or cookies_browser
             ):
                 console.print(

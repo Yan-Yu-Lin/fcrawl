@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 import click
 import requests
+from ..utils.remote import post_checked
 from ..utils.output import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
@@ -175,7 +176,7 @@ def _serper_search(
             if engine != "serper":
                 payload["engine"] = engine  # gateway only; Serper ignores unknown fields
 
-            response = requests.post(
+            response = (post_checked if is_gateway() else requests.post)(
                 endpoint,
                 headers=headers,
                 json=payload,
