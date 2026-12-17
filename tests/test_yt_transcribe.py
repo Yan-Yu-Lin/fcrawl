@@ -11,7 +11,8 @@ VID = "AAabcde_-12"
 URL = f"https://youtu.be/{VID}?si=private"
 QID = "tq_" + "a" * 26
 QUOTE = {"status": "quote", "quote_id": QID, "video_id": VID, "title": "測試", "channel": "Ch", "duration": 1047,
-         "captions": [], "quoted_seconds": 1047, "max_seconds": 1078, "usd": 0.0582, "max_usd": 0.0599,
+         "captions": [], "quoted_seconds": 1047, "max_seconds": 1078, "usd": 0.058167, "usd_micro": 58167,
+         "max_usd": 0.059889, "max_usd_micro": 59889,
          "model": "scribe_v3", "expires_at": "2026-12-17T12:00:00+00:00",
          "budget": {"usedSeconds": 0, "capSeconds": 14400, "gatewayUsedSeconds": 0, "gatewayCapSeconds": 21600}}
 DONE = {"status": "done", "quote_id": QID, "video_id": VID, "title": "測試", "channel": "Ch", "duration": 1047,
@@ -39,7 +40,16 @@ def gw(monkeypatch):
 
     monkeypatch.setattr(yt_transcribe, "gateway_post", post)
     monkeypatch.setattr(yt_transcribe, "is_gateway", lambda: True)
+    monkeypatch.setattr(yt_transcribe.time, "sleep", sleeps.append)
     return calls, replies
+
+
+sleeps: list = []
+
+
+@pytest.fixture(autouse=True)
+def _no_sleeps():
+    sleeps.clear()
 
 
 def run(*args):
@@ -51,7 +61,9 @@ def test_quote_prints_price_and_exits_3(gw):
     replies.append((200, QUOTE))
     r = run(URL)
     assert r.exit_code == yt_transcribe.QUOTE_EXIT, r.output
-    assert "US$0.0582" in r.stdout and f"--confirm {QID}" in r.stdout and "Nothing has been charged" in r.stdout
+    assert "US$0.0582" in r.stdout and "US$0.0599" in r.stdout and "Nothing has been charged" in r.stdout
+    # the exact six-decimal maximum, to be sent back unchanged
+    assert f"--confirm {QID} --max-usd 0.059889" in r.stdout
     line = [x for x in r.stdout.splitlines() if x.startswith("RESULT ")][0]
     assert f"status=quote quote_id={QID} video_id={VID} seconds=1047 max_seconds=1078" in line
     # only the id leaves the machine, never the URL or its ?si= tracking parameter
@@ -204,3 +216,26 @@ def test_no_hint_from_old_gateway(subtitles):
     subtitles.append((200, {"error": "No subtitles available for this video"}))
     r = CliRunner().invoke(yt_transcript.yt_transcript, [URL])
     assert r.exit_code != 0 and "yt-transcribe" not in r.output
+
+
+def test_money_never_shows_less_than_the_price():
+    assert yt_transcribe.money(0.033334) == "US$0.0334" and yt_transcribe.money(0.0333) == "US$0.0333"
+    assert yt_transcribe.exact_usd({"max_usd_micro": 59889}, "max_usd") == "0.059889"
+
+
+def test_early_202_waits_poll_after(gw):
+    _, replies = gw
+    replies.extend([(202, {"status": "running", "poll_after": 5}), (200, DONE)])
+    r = run("--job", QID, "--plain")
+    assert r.exit_code == 0 and len(sleeps) == 1 and 4 < sleeps[0] <= 5
+
+
+@pytest.mark.parametrize("code,tip", [
+    ("transcription_in_progress", "from the cache, free"), ("dispatch_quota", "Taipei midnight"),
+    ("availability_unknown", "can't be quoted"), ("transcribe_paused", "Do not retry"),
+])
+def test_new_gateway_codes_explained(gw, code, tip):
+    _, replies = gw
+    replies.append((409, {"error": f"{code}: x", "code": code}))
+    r = run(URL, "--confirm", QID)
+    assert r.exit_code == 1 and tip in r.stderr

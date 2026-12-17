@@ -150,7 +150,8 @@ fcrawl yt-transcribe --job QUOTE_ID
 1. **Quote** (free): the gateway checks that the video really has no captions (manual or automatic), is not live,
    private or age-restricted and is at most 3 hours, and prices it from YouTube's length. You get a quote id that
    works once, for 10 minutes, only for your token and that video. Exit code 3, plus a
-   `RESULT status=quote quote_id=… seconds=… usd=… max_usd=…` line.
+   `RESULT status=quote quote_id=… seconds=… usd=… max_usd=…` line. The printed confirm command carries the
+   exact maximum (`--max-usd 0.059889`, six decimals); send it back unchanged. Shown prices are rounded up.
 2. **Confirm** (paid): reserves up to `max_seconds` from your daily transcription budget, then waits for the
    transcript (Ctrl-C is safe; `--job` waits again without paying again). You are charged the length ElevenLabs
    reports, never more than the quote's maximum.
@@ -159,7 +160,8 @@ A transcript anyone already paid for (same video and options) is returned free b
 pays for a fresh one. Chinese is converted to Traditional with OpenCC `s2tw` (`程序` stays `程序`); `--simplified`
 keeps Scribe's output. Repeated sound tags are merged (`[嘆氣 ×341]`).
 
-Failures: `video_unfetchable` (ElevenLabs could not download it twice, free; often temporary), `captions_available`
+Failures: `transcription_in_progress` (the same video is being paid for right now: confirm again in a minute, free
+from the cache), `transcribe_paused` / `dispatch_quota` (stop), `video_unfetchable` (ElevenLabs could not download it, free; often temporary), `captions_available`
 (use `yt-transcript`), `personal_quota` (resets at Taipei midnight). A timeout or provider error after the job was
 sent is charged its reservation and marked `estimated`; don't retry those automatically.
 

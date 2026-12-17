@@ -13,6 +13,7 @@ first call, free, without a confirmation. Only the 11-character video id is sent
 from __future__ import annotations
 
 import json
+import math
 import re
 import sys
 import time
@@ -69,7 +70,19 @@ def clock(seconds: Optional[float]) -> str:
 
 
 def money(value: Any) -> str:
-    return f"US${value:.4f}" if isinstance(value, (int, float)) else "US$?"
+    """For people: rounded UP to a hundredth of a cent, so the shown price is never below the real one."""
+    if not isinstance(value, (int, float)):
+        return "US$?"
+    return f"US${math.ceil(round(value * 1_000_000) / 100) / 10_000:.4f}"
+
+
+def exact_usd(q: dict, key: str) -> str:
+    """The gateway's exact six-decimal amount, to send back unchanged as --max-usd."""
+    micro = q.get(key + "_micro")
+    if isinstance(micro, int):
+        return f"{micro / 1_000_000:.6f}"
+    value = q.get(key)
+    return f"{value:.6f}" if isinstance(value, (int, float)) else ""
 
 
 def one_line(value: Any) -> str:
@@ -95,7 +108,8 @@ def quote_text(q: dict) -> str:
         f"Expires: {q.get('expires_at', '')} (single use). Nothing has been charged.",
         "",
         "To transcribe (this spends money; show the user this quote and wait for their OK first):",
-        f"  fcrawl yt-transcribe {q['video_id']} --confirm {q['quote_id']}",
+        f"  fcrawl yt-transcribe {q['video_id']} --confirm {q['quote_id']}"
+        + (f" --max-usd {exact_usd(q, 'max_usd')}" if exact_usd(q, "max_usd") else ""),
         f"RESULT status=quote quote_id={q['quote_id']} video_id={q['video_id']} seconds={q.get('quoted_seconds')} "
         f"max_seconds={q.get('max_seconds')} usd={q.get('usd')} max_usd={q.get('max_usd')} "
         f"expires={q.get('expires_at')}",
@@ -203,6 +217,15 @@ def fail(exc: GatewayError, qid: Optional[str] = None) -> None:
         "upstream_busy": f"Nothing was charged; the same quote can be confirmed again shortly"
                          f"{f': --confirm {qid}' if qid else ''}.",
         "upstream_unreachable": "Nothing was charged; the same quote can be confirmed again shortly.",
+        "transcription_in_progress": f"Someone is transcribing this video right now. Confirm the same quote again in "
+                                     f"a minute{f' (--confirm {qid})' if qid else ''}: it will come from the cache, free.",
+        "dispatch_quota": "Too many ElevenLabs calls today; it resets at Taipei midnight.",
+        "probe_quota": "Too many quotes today; it resets at Taipei midnight.",
+        "availability_unknown": "YouTube did not say whether the video is public, so it can't be quoted.",
+        "over_max_usd": "The job could cost more than --max-usd. Use the amount the quote printed.",
+        "restarted": f"The gateway restarted before ElevenLabs was called; nothing was charged"
+                     f"{f'. Confirm again: --confirm {qid}' if qid else ''}.",
+        "transcribe_paused": "Transcription is paused on the gateway; tell Arthur. Do not retry.",
     }
     if exc.code in tips:
         click.echo(f"Tip: {tips[exc.code]}", err=True)
@@ -214,12 +237,19 @@ def fail(exc: GatewayError, qid: Optional[str] = None) -> None:
 def wait_for(qid: str, simplified: bool, quiet: bool) -> dict:
     started = time.monotonic()
     while True:
+        asked = time.monotonic()
         try:
             status, payload = call({"op": "status", "quote_id": qid, "wait": WAIT, "simplified": simplified})
         except GatewayError as exc:
             fail(exc, qid)
         if status == 200:
             return payload
+        # A 202 that came back early (an older gateway, or no long-poll) must not turn into a busy loop.
+        pause = payload.get("poll_after", 5)
+        pause = min(max(pause, 1), 30) if isinstance(pause, (int, float)) else 5
+        early = pause - (time.monotonic() - asked)
+        if early > 0:
+            time.sleep(early)
         elapsed = int(time.monotonic() - started)
         if not quiet:
             click.echo(f"transcribing… {payload.get('elapsed', elapsed)} s", err=True)

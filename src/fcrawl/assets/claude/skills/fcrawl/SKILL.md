@@ -224,7 +224,7 @@ by ElevenLabs Scribe through the gateway (~US$0.20 per hour of video, enabled pe
 
 ```bash
 fcrawl yt-transcribe URL                       # QUOTE: price + quote id, exit code 3, nothing spent
-fcrawl yt-transcribe URL --confirm tq_…        # RUN: spends money, waits, prints the transcript
+fcrawl yt-transcribe URL --confirm tq_… --max-usd 0.059889   # RUN: copy the line the quote printed
 fcrawl yt-transcribe --job tq_…                # wait again after Ctrl-C or a dropped connection (no new charge)
 ```
 
@@ -234,6 +234,8 @@ fcrawl yt-transcribe --job tq_…                # wait again after Ctrl-C or a 
 - Exit code 3 + `RESULT status=quote …` means you have a price, **not** a transcript.
 - A cached transcript (already paid by anyone) comes back from the first call for free; no confirm needed.
 - Options (`-l zh`, `--speakers N`, `--no-events`, `--clean`) go on the quote call, not on `--confirm`.
+- `transcription_in_progress`: someone is paying for the same video now; confirm the same quote again in a minute
+  (free from the cache). `transcribe_paused`, `dispatch_quota`: stop and tell the user.
 - `video_unfetchable`: often temporary; quote again later, once. `captions_available`: use `yt-transcript`.
   `captions_unknown`: don't pay, retry `yt-transcript` later. Errors with `charged … (estimated)` or `job_interrupted`:
   tell the user, do not retry.
