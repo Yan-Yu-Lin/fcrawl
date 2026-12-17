@@ -160,8 +160,9 @@ A transcript anyone already paid for (same video and options) is returned free b
 pays for a fresh one. Chinese is converted to Traditional with OpenCC `s2tw` (`程序` stays `程序`); `--simplified`
 keeps Scribe's output. Repeated sound tags are merged (`[嘆氣 ×341]`).
 
-Failures: `transcription_in_progress` (the same video is being paid for right now: confirm again in a minute, free
-from the cache), `transcribe_paused` / `dispatch_quota` (stop), `video_unfetchable` (ElevenLabs could not download it, free; often temporary), `captions_available`
+Failures: `transcription_in_progress` (the same video is being transcribed right now; later,
+`--confirm QUOTE_ID --max-usd 0` picks up that transcript only if it is cached, and is otherwise refused without spending:
+if their job failed or the cache was cleared, a plain confirm pays again), `transcribe_paused` / `dispatch_quota` (stop), `video_unfetchable` (ElevenLabs could not download it, free; often temporary), `captions_available`
 (use `yt-transcript`), `personal_quota` (resets at Taipei midnight). A timeout or provider error after the job was
 sent is charged its reservation and marked `estimated`; don't retry those automatically.
 

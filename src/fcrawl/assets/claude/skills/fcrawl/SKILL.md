@@ -234,8 +234,11 @@ fcrawl yt-transcribe --job tq_…                # wait again after Ctrl-C or a 
 - Exit code 3 + `RESULT status=quote …` means you have a price, **not** a transcript.
 - A cached transcript (already paid by anyone) comes back from the first call for free; no confirm needed.
 - Options (`-l zh`, `--speakers N`, `--no-events`, `--clean`) go on the quote call, not on `--confirm`.
-- `transcription_in_progress`: someone is paying for the same video now; confirm the same quote again in a minute
-  (free from the cache). `transcribe_paused`, `dispatch_quota`: stop and tell the user.
+- `transcription_in_progress`: someone else's job for the same video is running. Later, pick it up only if cached:
+  `fcrawl yt-transcribe VIDEO --confirm QUOTE_ID --max-usd 0` (free if cached; otherwise `over_max_usd`, nothing
+  spent). Never assume it will be free because another job exists: that job may fail, time out or the cache may
+  be cleared. If `--max-usd 0` is refused and you still need it, it costs money again: get the user's explicit OK
+  for the price before confirming without `--max-usd 0`. `transcribe_paused`, `dispatch_quota`: stop and tell the user.
 - `video_unfetchable`: often temporary; quote again later, once. `captions_available`: use `yt-transcript`.
   `captions_unknown`: don't pay, retry `yt-transcript` later. Errors with `charged … (estimated)` or `job_interrupted`:
   tell the user, do not retry.

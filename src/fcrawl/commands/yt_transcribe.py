@@ -197,7 +197,7 @@ def show_result(r: dict, fmt: str, output: Optional[str], raw_json: Optional[str
                           f" · quote {r.get('quote_id')}[/dim]", highlight=False)
 
 
-def fail(exc: GatewayError, qid: Optional[str] = None) -> None:
+def fail(exc: GatewayError, qid: Optional[str] = None, vid: Optional[str] = None) -> None:
     msg = str(exc)
     d = exc.details
     if "chargedSeconds" in d:
@@ -217,12 +217,18 @@ def fail(exc: GatewayError, qid: Optional[str] = None) -> None:
         "upstream_busy": f"Nothing was charged; the same quote can be confirmed again shortly"
                          f"{f': --confirm {qid}' if qid else ''}.",
         "upstream_unreachable": "Nothing was charged; the same quote can be confirmed again shortly.",
-        "transcription_in_progress": f"Someone is transcribing this video right now. Confirm the same quote again in "
-                                     f"a minute{f' (--confirm {qid})' if qid else ''}: it will come from the cache, free.",
+        "transcription_in_progress": (
+            "Someone is transcribing this video right now. To pick up their transcript only if it is cached "
+            f"(free; otherwise refused and nothing is spent), try later: "
+            f"fcrawl yt-transcribe {vid or 'VIDEO'} --confirm {qid or 'QUOTE_ID'} --max-usd 0. "
+            "Do NOT confirm without --max-usd 0 on the assumption it will be free: if their job failed or "
+            "the cache was cleared, that pays again and needs the user's OK again."),
         "dispatch_quota": "Too many ElevenLabs calls today; it resets at Taipei midnight.",
         "probe_quota": "Too many quotes today; it resets at Taipei midnight.",
         "availability_unknown": "YouTube did not say whether the video is public, so it can't be quoted.",
-        "over_max_usd": "The job could cost more than --max-usd. Use the amount the quote printed.",
+        "over_max_usd": "The job could cost more than --max-usd. With --max-usd 0 this means the transcript is not "
+                        "cached, so getting it costs money: show the user the quote again and ask before confirming "
+                        "with the amount it printed.",
         "restarted": f"The gateway restarted before ElevenLabs was called; nothing was charged"
                      f"{f'. Confirm again: --confirm {qid}' if qid else ''}.",
         "transcribe_paused": "Transcription is paused on the gateway; tell Arthur. Do not retry.",
@@ -327,7 +333,7 @@ def yt_transcribe(url, confirm_id, job_id, max_usd, lang, speakers, no_diarize, 
         try:
             status, payload = call(body)
         except GatewayError as exc:
-            fail(exc, confirm_id)
+            fail(exc, confirm_id, vid)
         if status == 202:
             if not quiet:
                 click.echo(f"confirmed: up to {payload.get('reserved_seconds')} s reserved "

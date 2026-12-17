@@ -231,7 +231,9 @@ def test_early_202_waits_poll_after(gw):
 
 
 @pytest.mark.parametrize("code,tip", [
-    ("transcription_in_progress", "from the cache, free"), ("dispatch_quota", "Taipei midnight"),
+    ("transcription_in_progress", f"fcrawl yt-transcribe {VID} --confirm {QID} --max-usd 0"),
+    ("transcription_in_progress", "Do NOT confirm without --max-usd 0"),
+    ("over_max_usd", "ask before confirming"), ("dispatch_quota", "Taipei midnight"),
     ("availability_unknown", "can't be quoted"), ("transcribe_paused", "Do not retry"),
 ])
 def test_new_gateway_codes_explained(gw, code, tip):
