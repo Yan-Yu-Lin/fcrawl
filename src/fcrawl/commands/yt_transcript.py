@@ -670,6 +670,18 @@ def yt_transcript(
             err_msg = str(result.get("error", ""))
             if remote and result.get("code") == "youtube_denied" and not lang and not list_langs:
                 console.print("Tip: --scrape-fallback can try Firecrawl (uses credits).")
+            hint = result.get("transcribe") if remote else None
+            if isinstance(hint, dict) and hint.get("enabled") is True:
+                cost = hint.get("estimate_usd")
+                console.print(
+                    "Tip: no captions at all. `fcrawl yt-transcribe URL` quotes an ElevenLabs transcription"
+                    + (f" (about US${cost:.4f})" if isinstance(cost, (int, float)) else "")
+                    + "; nothing is spent until the user approves and you run it with --confirm.",
+                    highlight=False,
+                )
+            elif isinstance(hint, dict):
+                console.print("Tip: no captions at all. Paid transcription (fcrawl yt-transcribe) needs a token "
+                              "Arthur has enabled for it.", highlight=False)
             if not remote and ("HTTP Error 429" in err_msg or "Too Many Requests" in err_msg) and not (
                 cookies_file or cookies_browser
             ):

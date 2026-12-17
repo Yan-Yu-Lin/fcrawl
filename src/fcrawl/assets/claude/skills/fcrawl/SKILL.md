@@ -9,7 +9,7 @@ description: How to do ANY web task on this machine — nearby places (附近、
 
 ## Gateway v2 (CLI 0.3+)
 
-- In gateway mode all web work goes through `fcrawl.arthurlin.dev`. This includes `dev`, Reddit, YouTube, research metadata and supported public PDF downloads. No local account, browser cookies or direct-network fallback. Do not switch X providers. Local ASR needs direct mode.
+- In gateway mode all web work goes through `fcrawl.arthurlin.dev`. This includes `dev`, Reddit, YouTube, research metadata and supported public PDF downloads. No local account, browser cookies or direct-network fallback. Do not switch X providers. Local ASR needs direct mode; paid transcription of caption-less YouTube videos is `fcrawl yt-transcribe` (quote first, user approves, then `--confirm`).
 - Duet: up to 24 concurrent requests and 240/minute shared by all agents. Use modest batches; YouTube and PDF each have separate smaller worker pools. Daily budgets still apply. Do not retry quota or unknown-cost failures. Use the retry delay on token_busy. Keep X requests sequential.
 - For a full paper use `fcrawl papers pdf ID -o paper.pdf` (16 MiB max on supported public hosts); a listing alone does not mean you read it. Prefer arXiv HTML over a truncated PDF scrape. Do not forward private library links or credentials.
 - If YouTube denies captions, `fcrawl scrape VIDEO_URL --save-temp` may contain the transcript; inspect it before claiming success.
@@ -216,6 +216,28 @@ fcrawl yt-channel "@handle" --sort views
 fcrawl yt-channel "@handle" --search "topic"
 fcrawl yt-channel "@handle" --type shorts
 ```
+
+### No captions at all → `fcrawl yt-transcribe` (costs real money: ask first)
+
+When `yt-transcript` says `No subtitles available` and prints a `yt-transcribe` tip, the video can be transcribed
+by ElevenLabs Scribe through the gateway (~US$0.20 per hour of video, enabled per token). Two steps:
+
+```bash
+fcrawl yt-transcribe URL                       # QUOTE: price + quote id, exit code 3, nothing spent
+fcrawl yt-transcribe URL --confirm tq_…        # RUN: spends money, waits, prints the transcript
+fcrawl yt-transcribe --job tq_…                # wait again after Ctrl-C or a dropped connection (no new charge)
+```
+
+- **Show the quote (title, length, US$ and max US$) to the user and wait for their OK before `--confirm`.** The only
+  exception: the user already said in this conversation to transcribe without asking (for this video or "any video
+  without captions"). A quote is not permission. Never confirm in a loop or for a batch the user did not approve.
+- Exit code 3 + `RESULT status=quote …` means you have a price, **not** a transcript.
+- A cached transcript (already paid by anyone) comes back from the first call for free; no confirm needed.
+- Options (`-l zh`, `--speakers N`, `--no-events`, `--clean`) go on the quote call, not on `--confirm`.
+- `video_unfetchable`: often temporary; quote again later, once. `captions_available`: use `yt-transcript`.
+  `captions_unknown`: don't pay, retry `yt-transcript` later. Errors with `charged … (estimated)` or `job_interrupted`:
+  tell the user, do not retry.
+- Output is Traditional Chinese (OpenCC s2tw) with `**[mm:ss] S0**：…` speaker turns; speakers are guessed by the model.
 
 ## Reddit (public JSON, no auth)
 

@@ -135,6 +135,36 @@ fcrawl yt-search "query" [-n 20] [-s date] [--ids-only]
 
 Transcript language order: `-l` choice, then the video's own language, then English, then the first available. Cookies can also be set in `~/.fcrawlrc` (`yt_cookies_from_browser`, `yt_cookies_file`) or with `FCRAWL_YT_COOKIES_*` env vars. By default fcrawl retries with cookies when YouTube blocks (`--no-cookies-on-fail` turns that off).
 
+## yt-transcribe — videos without captions (ElevenLabs, paid)
+
+Gateway mode only, and only for tokens Arthur has enabled. ElevenLabs Scribe v3 fetches the video itself
+(the gateway sends `https://www.youtube.com/watch?v=ID`, built from the id); about US$0.20 per hour of video.
+
+```bash
+fcrawl yt-transcribe URL [-l zh] [--speakers N] [--no-diarize] [--no-events] [--clean] [--even-if-captions] [--no-cache]
+fcrawl yt-transcribe URL --confirm QUOTE_ID [--max-usd 0.10]
+fcrawl yt-transcribe --job QUOTE_ID
+# output: markdown (default), --plain, --srt, --json; -o FILE; --raw-json FILE; --simplified
+```
+
+1. **Quote** (free): the gateway checks that the video really has no captions (manual or automatic), is not live,
+   private or age-restricted and is at most 3 hours, and prices it from YouTube's length. You get a quote id that
+   works once, for 10 minutes, only for your token and that video. Exit code 3, plus a
+   `RESULT status=quote quote_id=… seconds=… usd=… max_usd=…` line.
+2. **Confirm** (paid): reserves up to `max_seconds` from your daily transcription budget, then waits for the
+   transcript (Ctrl-C is safe; `--job` waits again without paying again). You are charged the length ElevenLabs
+   reports, never more than the quote's maximum.
+
+A transcript anyone already paid for (same video and options) is returned free by the quote call. `--no-cache`
+pays for a fresh one. Chinese is converted to Traditional with OpenCC `s2tw` (`程序` stays `程序`); `--simplified`
+keeps Scribe's output. Repeated sound tags are merged (`[嘆氣 ×341]`).
+
+Failures: `video_unfetchable` (ElevenLabs could not download it twice, free; often temporary), `captions_available`
+(use `yt-transcript`), `personal_quota` (resets at Taipei midnight). A timeout or provider error after the job was
+sent is charged its reservation and marked `estimated`; don't retry those automatically.
+
+`fcrawl yt-transcript` prints a tip with the estimated price when a video has no captions.
+
 ## dcard — Dcard (Taiwan forum)
 
 Dcard pages sit behind Cloudflare, so fcrawl reads Dcard's own JSON API through Firecrawl.

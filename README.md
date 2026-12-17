@@ -1,6 +1,6 @@
 # fcrawl
 
-With CLI 0.3 and Gateway v2, gateway-mode runtime requires only `https://fcrawl.arthurlin.dev`. Install still needs GitHub and package access. Reddit, YouTube metadata/captions, developer and paper indexes now run remotely. Use `fcrawl papers pdf ID -o paper.pdf` for supported open PDFs (16 MiB maximum). Direct mode remains available without a gateway token. Local X providers and audio transcription require direct mode. On a full queue the CLI briefly retries only explicit pre-dispatch rejections; exhausted budgets or uncertain charges are not automatically replayed.
+With CLI 0.3 and Gateway v2, gateway-mode runtime requires only `https://fcrawl.arthurlin.dev`. Install still needs GitHub and package access. Reddit, YouTube metadata/captions, developer and paper indexes now run remotely. Use `fcrawl papers pdf ID -o paper.pdf` for supported open PDFs (16 MiB maximum). Direct mode remains available without a gateway token. Local X providers and local (SenseVoice) audio transcription require direct mode; paid ElevenLabs transcription of caption-less YouTube videos (`fcrawl yt-transcribe`) runs on the gateway for enabled tokens. On a full queue the CLI briefly retries only explicit pre-dispatch rejections; exhausted budgets or uncertain charges are not automatically replayed.
 
 fcrawl is a command-line tool that gives AI coding agents (Claude Code and similar) real access to the web: Google search, any page as clean markdown, Reddit threads, X/Twitter, YouTube transcripts, Dcard and GitHub issues/docs.
 
@@ -86,6 +86,8 @@ fcrawl x user handle                   # profile; `x tweets handle` for timeline
 fcrawl yt-transcript URL               # transcript (-l zh-Hant for a language)
 fcrawl yt-channel "@handle" --sort views
 fcrawl yt-search "query"
+fcrawl yt-transcribe URL               # no captions at all: price quote (ElevenLabs, paid, enabled tokens only)
+fcrawl yt-transcribe URL --confirm tq_…   # after the user agrees: transcribe
 ```
 
 **Dcard** (new)

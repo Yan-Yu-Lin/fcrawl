@@ -20,7 +20,8 @@ fcrawl is a Python CLI (Click + Rich, managed with uv) that gives AI coding agen
 src/fcrawl/
   cli.py                 registers every command; `config` lives here
   commands/              one module per command: scrape, search, resolve, map, reddit, x, dcard, dev, papers,
-                         yt_transcript, yt_channel, yt_search, transcribe, cache_cmd, setup
+                         yt_transcript, yt_transcribe (paid ElevenLabs via /gw/transcribe), yt_channel,
+                         yt_search, transcribe (local SenseVoice), cache_cmd, setup
     _x_gateway.py        X through the gateway (/gw/x/gql); _x_twitterapi.py, _x_diagnose.py other X backends
   utils/config.py        config loading, is_gateway(), check_gateway_url(), get_firecrawl_client(), firecrawl_call()
   utils/cache.py         file cache in the temp dir + validate_result() (blocked/empty pages never count as success)

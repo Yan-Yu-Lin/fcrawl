@@ -21,6 +21,7 @@ from .commands.papers import papers
 from .commands.places import places
 from .commands.whereami import setup_location, whereami
 from .commands.yt_transcript import yt_transcript
+from .commands.yt_transcribe import yt_transcribe
 from .commands.yt_channel import yt_channel
 from .commands.yt_search import yt_search
 from .commands.transcribe import transcribe
@@ -51,6 +52,7 @@ def cli(ctx):
         fcrawl reddit post URL --json               # Reddit thread + comments
         fcrawl x tweet URL --thread                 # X thread
         fcrawl yt-transcript URL                    # YouTube transcript
+        fcrawl yt-transcribe URL                    # No captions: ElevenLabs quote, then --confirm
         fcrawl dcard search "query"                 # Dcard posts
         fcrawl dev "error message"                  # GitHub issues, PRs, docs
         fcrawl papers "query"                       # Academic papers (Scholar + Research Index)
@@ -72,6 +74,7 @@ cli.add_command(papers)
 cli.add_command(places)
 cli.add_command(whereami)
 cli.add_command(yt_transcript)
+cli.add_command(yt_transcribe)
 cli.add_command(yt_channel)
 cli.add_command(yt_search)
 cli.add_command(transcribe)
